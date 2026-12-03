@@ -1,0 +1,7 @@
+tests/synthetic.pcap
+tests/zeek_fixture/
+verify_out/
+__pycache__/
+*.pcap
+*.pcapng
+*.zip

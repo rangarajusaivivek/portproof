@@ -1,0 +1,360 @@
+# Wireshark PCAP Analysis — NetSupport RAT Infection ("The Lucky Turkey") — v2
+
+**Analyst:** Sai Vivek Rangaraju  **v1:** 3 December 2026  **v2:** 3 December 2026 (review, tested detections, new tool)  
+**Sample:** Malware-Traffic-Analysis.net traffic analysis exercise, 2026-11-10 — "The Lucky Turkey" (NetSupport RAT)  
+**Verdict:** CONFIRMED NETSUPPORT RAT INFECTION — plaintext HTTP C2 beaconing every 60 seconds to 93.152.209[.]36:443, on a host that fetched its loader from vericheckusgo[.]com with PowerShell minutes earlier.
+
+<div class="box" markdown="1">
+
+**What changed in v2**
+
+1. **Detections are now tested, not just written.** The v1 Suricata rules, as printed (one option per line), **do not load**: Suricata 7.0.3 rejects them with a parse error and raises 0 alerts. Rewritten one per line, they load and fire. The rule set grows from 2 rules to 7, including three behaviour rules that don't depend on any IOC.
+2. **v1 Splunk query 2 could not have caught this infection.** It counted 60-second buckets in Zeek `conn.log`, which logs one row per *connection* when it closes. This C2 was one connection for 2h02m, so it gives one row and never reaches 20 intervals. It is rebuilt on per-request `http.log` data, and the `dest_port=443` filter (which contradicted this report's own lesson) is gone.
+3. **MITRE mapping corrected.** Added **T1571 Non-Standard Port**, the technique that matches this report's headline finding. Replaced T1027 with T1132 Data Encoding. T1219 uses its current name, *Remote Access Tools*.
+4. **New tool, `portproof`:** an IOC-free PCAP triage script that turns the report's three lessons (port ≠ protocol, regularity is a signal, browsers don't identify as PowerShell) into code. It ships with regression tests.
+5. **One-command re-verification** (`verify_real_pcap.sh`) re-measures every number still marked OPEN below.
+6. **Real-world context added** (Section 8): where this attack chain sits in 2025–26 threat data, and what problem this work addresses.
+7. **Small fixes:** the DNS→SYN gap (1.6 s, not "1 and 4 seconds"); a request-size inconsistency is now marked OPEN instead of stated; the SMB count is marked OPEN; the "/fakeurl.htm is reused" recommendation now cites a source; the Wireshark filters in Section 4 can be pasted as written.
+
+</div>
+
+**Sample source (PCAP):** https://malware-traffic-analysis.net/2026/11/10/2026-11-10-traffic-analysis-exercise.pcap.zip (29,164,065 bytes; password scheme `infected_20261110`)  
+**Published answers:** https://malware-traffic-analysis.net/2026/11/10/page2.html  
+**Sample SHA-256 (PCAP):** `b52bd2a4ec9d747266206e10df01283197cc3e8ace8af20f1c1e5fb8f0b61533` (zip `315c1d40…5fbfa5`, answers PDF `6155485d…bdf44ff`)
+
+**Safety note:** the PCAP is a capture file, not live malware. Nothing was extracted, executed or detonated, and no malicious host was contacted. Attacker indicators in prose are defanged (`[.]`, `hxxp`). Detection rules and code contain the literal strings they must match, because a defanged string can't match anything.
+
+## Evidence status legend
+
+Every number in this report carries one of these statuses:
+
+| Status | Meaning |
+|---|---|
+| **VERIFIED (v1)** | Measured on the real PCAP in v1 by scapy, and cross-checked with tshark |
+| **TESTED (v2)** | Detection logic executed in v2 against a synthetic fixture with the same traffic shape (Section 5.5). This proves the rules load and match the right traffic; it is not evidence about the real capture |
+| **OPEN** | Inconsistent or not yet re-measured; `verify_real_pcap.sh` settles it in one run |
+| **INFERENCE** | Best-supported reading of the timing, not proven from the capture |
+| **ATTRIBUTED** | Taken from the published answers or a cited source, not checked by me |
+
+## 1. Objective
+
+Analyse a real, publicly documented infection PCAP end to end and answer five questions with evidence, not by copying the answer key:
+
+1. What is the infected host, and who is logged on?
+2. How did the infection arrive: what is the first observable malicious step, and what came before it?
+3. What does the command-and-control channel look like: protocol, timing, volume, and what the attacker can do with it?
+4. What else in the capture is noise, and what is genuinely suspicious?
+5. What detection would catch this infection, or the next one like it, at the network layer?
+
+**v2 adds a sixth:** can the lessons from this one capture be turned into a reusable, tested detector for the *next* infection, the one with a different domain, IP and User-Agent?
+
+## 2. Tools
+
+| Tool | Use |
+|---|---|
+| Python 3.12 + scapy 2.8.0 | v1 primary analysis; v2 `portproof` tool and synthetic fixture |
+| tshark (Wireshark 4.2.2 CLI) | Cross-check of every headline number; `verify_real_pcap.sh` |
+| **Suricata 7.0.3** (new in v2) | Rules executed in offline PCAP mode (`suricata -r`); alerts read from `eve.json` |
+| Manual TLS ClientHello parser | SNI extraction (scapy's TLS layer failed to import in v1's environment) |
+| MITRE ATT&CK (Enterprise) | Technique mapping, checked against current technique names in v2 |
+| Malware-Traffic-Analysis.net answers | Cross-check target, read only after the analysis |
+
+No payload was extracted, and no indicator was submitted to VirusTotal or any live service. The VirusTotal finding about the HTML page's script comes from the published answers and is labelled ATTRIBUTED wherever it appears.
+
+## 3. Investigation
+
+### Step 1 — Sample and shape — VERIFIED (v1)
+
+The extracted PCAP is 31,077,208 bytes: 30,182 packets from 2026-11-10 18:19:52.691 to 20:24:53.906 UTC (7,501.2 s). Protocol hierarchy (`tshark -z io,phs`): TCP 28,933 frames · UDP 996 · TLS 4,321 · HTTP 155 · DNS 408 · Kerberos 54 · SMB2 549 · LDAP 251 · DHCP 4. Environment: LAN 10.11.10[.]0/24, domain theluckyturkey[.]com, DC 10.11.10[.]10, gateway 10.11.10[.]1.
+
+### Step 2 — Infected host and user — VERIFIED (v1)
+
+DHCP (18:19:52.691–.747) identifies **DESKTOP-5OMVI3L, 10.11.10[.]147, MAC 00:12:f0:e5:17:43**. The machine logs on (Kerberos `desktop-5omvi3l$`) at 18:19:56. There is no NTLMSSP anywhere in the capture, because SMB authenticates with Kerberos. *(v1 says "0 NTLMSSP across 948 SMB packets" while the protocol table shows 549 SMB2 frames. The 948 most likely counts all TCP/445 packets, including bare ACKs. **OPEN**: the verify script prints both counts.)*
+
+The user, **edward.winslow**, appears only after TCP reassembly. The filter `kerberos.CNameString contains "edward"` matches 9 frames, and a raw byte search finds 7 DC→host packets at 18:20:14. A per-packet scan misses it, which is a lesson in itself: tool choice changes what you can see.
+
+### Step 3 — DNS — VERIFIED (v1); lure = INFERENCE
+
+There are 408 DNS frames, mostly Windows, Edge and Microsoft traffic, plus 38 NXDOMAIN WPAD lookups (normal auto-discovery noise). These names stand out:
+
+| Domain | First query | Resolves to | Assessment |
+|---|---|---|---|
+| crownherliving[.]com | 18:20:43.049 | 66.223.49[.]89 | Ad domain, burst — likely lure (INFERENCE) |
+| wuntred[.]com | 18:20:43.701 | 104.21.42[.]198 | Ad domain, same burst |
+| adsmanagertgo[.]click | 18:20:44.166 | 172.67.217[.]8 | Ad domain, same burst |
+| manageradsforsites[.]com | 18:20:44.480 | 104.21.68[.]221 | Ad domain; 442 packets |
+| **vericheckusgo[.]com** | 18:21:49.712 | 96.62.224[.]200 | **Delivery** |
+| **dasiiiitt[.]com** | 18:22:05.893 | 93.152.209[.]36 | **C2** |
+
+All four ad domains are queried within about 1.5 s, right after browsing starts. The TLS content isn't visible, so their role as the lure is inference. *v2 note:* the delivery name "vericheck…" plus a PowerShell fetch about a minute after an ad burst fits the **ClickFix** pattern, in which a fake verification page tells the user to paste a PowerShell command (Section 8). That fit is consistent with the capture but not proven by it.
+
+### Step 4 — HTTP delivery — VERIFIED (v1); payload role = ATTRIBUTED
+
+| Time (UTC) | Request | User-Agent | Response |
+|---|---|---|---|
+| 18:21:49.930 | GET hxxp://vericheckusgo[.]com/ | `Mozilla/5.0 (Windows NT; Windows NT 10.0; en-US) WindowsPowerShell/5.1.26100.971` | 200, text/html, 15,995 B |
+| 18:21:59.047 | GET hxxp://96.62.224[.]200/5555.mp4 | `Mozilla/5.0` (no browser tokens) | 200, video/mp4, 6,045,311 B |
+
+**PowerShell, not a browser, fetched the delivery page.** That is the first directly observable malicious step. The 6 MB `.mp4` looked like the payload at first. The published answers say the malicious component is the script in the HTML page and the mp4 isn't malicious on its own (ATTRIBUTED; not extracted or checked by me). *v2 note:* the mp4 request's bare `Mozilla/5.0` User-Agent is a second weak signal. Real browsers append platform and engine tokens, and `portproof` flags it at medium severity.
+
+### Step 5 — The python.org download — VERIFIED (v1), not attributed
+
+At 18:21:52–58 the host pulled 11,513,163 bytes from 167.82.48[.]223 (SNI www.python.org). It sits inside the infection window, but nothing links it to the attack: the site is legitimate, it started after the PowerShell fetch, and C2 began after the vericheckusgo downloads. It is recorded as background activity.
+
+### Step 6 — The C2 channel: port 443, but not TLS — VERIFIED (v1)
+
+- **First SYN 18:22:07.509**, **1.6 s** after the DNS answer for dasiiiitt[.]com (18:22:05.893). *(v1 garbled this as "1 second and 4 seconds".)*
+- **One TCP connection** (stream 132) runs until the last POST at 20:24:25.096: 2h02m, 256 packets.
+- **Plaintext HTTP**: the first client payload is `POST http://93.152.209.36/fakeurl.htm HTTP/1.1` with `User-Agent: NetSupport Manager/1.3`. There's no ClientHello, no SNI and no certificate.
+- **125 POSTs**: 1× `CMD=POLL`, then 124× `CMD=ENCD`. After the first second, they come every 60.0–60.3 s (median 60.1 s).
+- **The server answered twice** (`Server: NetSupport Gateway/1.92 (Windows NT)`), then only ACKed for two hours.
+- **No bulk exfiltration**: the C2 upload is beacon-sized. The largest uploads are Microsoft telemetry and Google.
+
+**Request size — OPEN.** v1 reports a "252-byte body" repeated 122×, client→C2 totals of 128 packets / 36,172 bytes, and "~280-byte requests" in the Splunk note. These can't all describe the same thing. 36,172 B over 125 POSTs is about 289 B each, and a POST carrying a 252-byte body plus its standard headers (User-Agent, Content-Type, Content-Length, Host, Connection) comes to about 450 B of TCP payload. The synthetic fixture built with exactly those headers measures 453 B. So either the "252 bytes" is the whole request (header plus a ~60-byte body), or the 36,172 total counts something else. The verify script prints `frame.len`, `tcp.len` and `http.content_length` per POST, which settles it. Until then this report describes the heartbeat as **"one identical request repeated 122×"** and drops the byte figure, because the repetition is the finding and the exact size isn't.
+
+### Step 7 — Timeline (UTC, 2026-11-10)
+
+| Time | Event |
+|---|---|
+| 18:19:52 | Capture starts; DHCP: DESKTOP-5OMVI3L gets 10.11.10[.]147 |
+| 18:19:56 | Machine logon (Kerberos `desktop-5omvi3l$`) |
+| 18:20:14 | User logon, `edward.winslow` |
+| 18:20:43–44 | DNS + TLS burst to four ad domains (likely lure — INFERENCE) |
+| 18:21:49 | **PowerShell UA** GET vericheckusgo[.]com/ → 16 KB HTML |
+| 18:21:52–58 | 11.5 MB python.org download (background, not attributed) |
+| 18:21:59 | GET /5555.mp4 from 96.62.224[.]200 → 6,045,311 B |
+| 18:22:05.893 | DNS dasiiiitt[.]com → 93.152.209[.]36 |
+| 18:22:07.509 | First SYN to 93.152.209[.]36:443 — **NetSupport C2 starts** |
+| 18:22:07–08 | Gateway replies twice, then ACKs only |
+| 18:22:08–20:24:25 | 60-second `CMD=ENCD` beacons, same TCP stream, 125 POSTs total |
+| 20:24:53 | Capture ends |
+
+### Step 8 — Cross-check against the published answers
+
+| Published answer | Finding | Match |
+|---|---|---|
+| NetSupport traffic starts 18:22:07 UTC | First SYN 18:22:07.509 | ✅ exact |
+| IP 10.11.10[.]147 | DHCP + all traffic | ✅ exact |
+| Host DESKTOP-5OMVI3L | DHCP, DNS, NetBIOS | ✅ exact |
+| MAC 00:12:f0:e5:17:43 | DHCP chaddr / Ethernet src | ✅ exact |
+| User edward.winslow | Kerberos filter + reassembly | ✅ exact |
+| HTML script malicious; mp4 not | Not re-verified | ⚠️ ATTRIBUTED |
+
+**Disagreements with the answer key: none.** Found here but not in the key: the 60-second beacon and its regularity, the PowerShell User-Agent, the ad-domain burst, the python.org distractor, the server going silent, and the HTTP-on-443 channel. **Disagreements inside v1 itself, found in the v2 review:** the request-size figures and the SMB packet count (both OPEN above).
+
+## 4. Evidence and screenshots
+
+v1's evidence files (raw PCAP, tshark protocol hierarchy, HTTP list, Kerberos filter output, NetSupport POST count, scapy scripts and outputs) are in the original working folder. v2 adds `detection/lucky_turkey.rules`, `tool/portproof.py`, `tests/` and `verify_real_pcap.sh`.
+
+Screenshots to capture before publishing (still placeholders, none fabricated). The display filters use **live** values so they can be pasted straight into Wireshark:
+
+| # | What | Wireshark display filter |
+|---|---|---|
+| A | Protocol hierarchy | Statistics → Protocol Hierarchy |
+| B | C2 POST in plain text | `ip.addr == 93.152.209.36 && http.request` |
+| C | Follow TCP stream of the C2 | `tcp.stream == 132` → Follow → TCP Stream |
+| D | Beacon rhythm | Statistics → I/O Graph, filter `ip.dst == 93.152.209.36 && http.request`, interval 10 s |
+| E | PowerShell delivery | `http.user_agent contains "PowerShell" \|\| http.request.uri contains "5555.mp4"` |
+| F | Logged-on user | `kerberos.CNameString contains "edward"` |
+| G | Suspicious DNS | `dns.qry.name in {"dasiiiitt.com" "vericheckusgo.com"}` |
+| H (new) | "443 is not TLS" in one view | `tcp.port == 443 && !tls && tcp.len > 0` (should show only the C2 flow) |
+
+## 5. Detection
+
+### 5.1 Suricata rules — TESTED (v2)
+
+`detection/lucky_turkey.rules` (Suricata 7). **One rule per line.** v1 printed each rule across several lines, and Suricata 7.0.3 rejects that form: *"Signature missing required value sid"*, 0 rules loaded, 0 alerts. That failure was reproduced in v2.
+
+```
+alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"LT MALWARE NetSupport RAT C2 - POST fakeurl.htm with NetSupport Manager UA"; flow:established,to_server; http.method; content:"POST"; http.uri; content:"/fakeurl.htm"; endswith; http.user_agent; content:"NetSupport Manager"; startswith; classtype:trojan-activity; sid:1000001; rev:2;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"LT MALWARE NetSupport Gateway server banner in response"; flow:established,to_client; http.server; content:"NetSupport Gateway"; startswith; classtype:trojan-activity; sid:1000003; rev:1;)
+alert dns $HOME_NET any -> any any (msg:"LT MALWARE DNS lookup for NetSupport C2 domain dasiiiitt.com"; dns.query; content:"dasiiiitt.com"; nocase; endswith; classtype:trojan-activity; sid:1000002; rev:2;)
+alert dns $HOME_NET any -> any any (msg:"LT MALWARE DNS lookup for delivery domain vericheckusgo.com"; dns.query; content:"vericheckusgo.com"; nocase; endswith; classtype:trojan-activity; sid:1000004; rev:1;)
+alert http $HOME_NET any -> $EXTERNAL_NET 443 (msg:"LT POLICY Plaintext HTTP request on TCP/443 (port/protocol mismatch)"; flow:established,to_server; http.method; content:!"CONNECT"; threshold:type limit, track by_src, count 1, seconds 3600; classtype:policy-violation; sid:1000010; rev:1;)
+alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"LT HUNT Outbound HTTP with Windows PowerShell User-Agent"; flow:established,to_server; http.user_agent; content:"WindowsPowerShell/"; classtype:policy-violation; sid:1000011; rev:1;)
+alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"LT HUNT NetSupport-style form body CMD=POLL/ENCD"; flow:established,to_server; http.method; content:"POST"; http.request_body; content:"CMD="; startswith; pcre:"/^CMD=(POLL|ENCD)/"; classtype:trojan-activity; sid:1000012; rev:1;)
+```
+
+(The shipped file also carries `metadata:mitre_technique …` on each rule.)
+
+**Why rules 1000010–1000012 matter:** they don't depend on this campaign's domains or IPs. 1000010 catches *any* plaintext HTTP on 443, the class of mistake this report is about. 1000011 catches PowerShell fetching from the internet, the delivery step that ClickFix campaigns rely on. 1000012 catches the NetSupport command protocol even if the URI and User-Agent change. Two things were confirmed in testing: Suricata identifies HTTP on 443 by content, not port, and `http.uri` matches `/fakeurl.htm` even when the request line carries an absolute URL.
+
+### 5.2 Splunk — v1 query 1 (high confidence), field names corrected
+
+v1 used `values(host)`. In Splunk, `host` is the *log source* host, not the HTTP Host header, so the result would have been wrong without any error. This version is written against CIM Web fields so it works with Zeek, Suricata or proxy data mapped to CIM:
+
+```
+index=network tag=web (uri_path="/fakeurl.htm" OR http_user_agent="NetSupport Manager*")
+| stats count min(_time) AS first_seen max(_time) AS last_seen values(dest) AS c2 values(dest_port) AS ports values(site) AS sites by src, http_user_agent, uri_path
+| eval duration_min=round((last_seen-first_seen)/60,1)
+| sort -count
+```
+
+### 5.3 Splunk — beaconing hunt (rebuilt)
+
+Each POST is its own event, so the beacon is visible even when it rides one long connection:
+
+```
+index=network tag=web http_method=POST
+| sort 0 src dest _time
+| streamstats current=f last(_time) AS prev by src dest
+| eval gap=_time-prev
+| where gap>=2
+| stats count AS posts avg(gap) AS mean_gap stdev(gap) AS sd_gap values(dest_port) AS ports values(http_user_agent) AS uas by src dest
+| where posts>=20 AND sd_gap<5
+| eval cv=round(sd_gap/mean_gap,4)
+| sort cv
+```
+
+The ranking measure is the coefficient of variation: lower means more machine-like. Updaters and telemetry also beacon, so this stays a **hunting query** that needs an allowlist. Its maths is the same as `verify_real_pcap.sh` step 4 and `portproof`'s beacon check, both of which were executed. **The SPL itself has not been run in a Splunk instance.**
+
+### 5.4 Splunk — port/protocol mismatch (new; Zeek only)
+
+Zeek identifies protocols from content, so an `http.log` record on a TLS port *is* plaintext HTTP on that port:
+
+```
+index=network sourcetype="zeek:http" dest_port IN (443, 8443, 993, 995, 465)
+| stats count min(_time) AS first_seen values(user_agent) AS uas values(uri) AS uris by src_ip, dest_ip, dest_port
+```
+
+Field names follow the Splunk Add-on for Zeek; adjust to your mapping.
+
+### 5.5 How the detections were tested
+
+The real PCAP couldn't be fetched into the v2 environment (the site was blocked by the sandbox network allowlist). So v2 built a **synthetic fixture**, `tests/make_fixture.py`, that copies the observed shape: PowerShell GET to the delivery host, bare-IP mp4 fetch, DNS lookups, 125 NetSupport-style POSTs on one TCP/443 connection about 60 s apart, plus **decoys** (irregular TLS telemetry on 443, a perfectly regular 300 s TLS heartbeat to an Office 365 name, a port-80 browser request).
+
+| Rule | Alerts on fixture | Fired on |
+|---|---:|---|
+| 1000001 NetSupport C2 POST | 125 | C2 only |
+| 1000002 / 1000004 DNS | 1 / 1 | C2 / delivery lookups |
+| 1000003 Gateway banner | 2 | C2 replies |
+| 1000010 HTTP on 443 | 3 (rate-limited, 1/h) | C2 only |
+| 1000011 PowerShell UA | 1 | Delivery only |
+| 1000012 CMD= body | 125 | C2 only |
+| **Any rule on the decoys** | **0** | — |
+
+**What this proves:** the rules load, match the intended traffic, and stay quiet on the decoys. **What it does not prove:** behaviour on the real capture, or a false-positive rate on a real network. The expected counts on the real PCAP are written into `verify_real_pcap.sh`.
+
+## 6. `portproof` — turning the lessons into a reusable detector (new)
+
+Every signal in this report's v1 detections is campaign-specific: a domain, an IP, a URI, a User-Agent. The next NetSupport campaign changes all four. `portproof` looks only for behaviour:
+
+| Signal | How it is measured | Lesson it encodes |
+|---|---|---|
+| Port/protocol mismatch | Classifies the first client payload of each TCP flow (TLS record, HTTP method, SSH banner…) and compares it with the port's expected protocol | A port number is not a protocol |
+| Beaconing | Groups client messages per client→server:port *across connections*, drops start-up bursts, computes interval mean, spread and coefficient of variation, and the share of identical message sizes | Regularity is itself a signal |
+| Scripted HTTP client | User-Agent patterns for PowerShell, curl, wget, Python, certutil, Go, NetSupport, and a bare `Mozilla/5.0` | Browsers don't identify as PowerShell |
+| Bare-IP Host | HTTP Host header that's an IP address | Weak, but it adds up |
+
+Signals are **scored per server**, so several independent weak signals outrank one strong one. Output is a ranked Markdown or JSON report with defanged names, ATT&CK IDs and a plain-English "why" for each finding. An allowlist file suppresses reviewed, known-good beaconers. It is read-only, needs only scapy, and processes the fixture in about 0.7 s.
+
+**Result on the synthetic fixture:**
+
+| Rank | Server | Score | Signals |
+|---|---|---:|---|
+| 1 | 93.152.209[.]36 (dasiiiitt[.]com) | 130 | HTTP-on-443 mismatch · beacon 60.2 s, CV 0.002, 122/123 identical sizes · NetSupport UA · bare-IP Host |
+| 2 | 96.62.224[.]200 (vericheckusgo[.]com) | 55 | PowerShell UA · bare `Mozilla/5.0` UA · bare-IP Host |
+| 3 | 52.96.10[.]20 (outlook.office365[.]com) | 45 | Beacon 300 s (the decoy). **Correctly ranked below both malicious hosts; removed by `--allow office365.com`** |
+
+The irregular-telemetry decoy is **not** flagged. The regular Office 365 heartbeat **is** flagged, and that is deliberate and honest: regularity alone can't tell a heartbeat from a RAT. What separates them here is the port/protocol mismatch, the absence of a scripted User-Agent, and the analyst's allowlist. `tests/test_portproof.py` turns these outcomes into 9 regression checks (all pass).
+
+**Limits, stated plainly:** `portproof` can't see inside TLS. A RAT that uses real TLS on 443 with randomised (jittered) intervals defeats the mismatch and beacon checks. For that case the next steps are TLS client fingerprints (JA4) and host telemetry (Section 9). It is built for triage of a capture, not for line-rate monitoring.
+
+## 7. MITRE ATT&CK mapping (observed only)
+
+| Technique | ID | Evidence | Status |
+|---|---|---|---|
+| Drive-by Compromise | T1189 | Ad-domain burst before delivery | INFERENCE |
+| User Execution | T1204 | The first lookup of the delivery name (18:21:49.712) belongs to the PowerShell fetch itself, so no browser visited it first; consistent with a user-pasted command (ClickFix) | INFERENCE |
+| Command and Scripting Interpreter: PowerShell | T1059.001 | `WindowsPowerShell/5.1` User-Agent on the delivery request | Observed |
+| Ingress Tool Transfer | T1105 | HTML page + 6 MB file from 96.62.224[.]200 | Observed |
+| Application Layer Protocol: Web Protocols | T1071.001 | C2 over HTTP POSTs, 125 over 2h02m | Observed |
+| **Non-Standard Port** (new) | **T1571** | HTTP carried on TCP/443, a port normally used for TLS | Observed |
+| Data Encoding (replaces T1027) | T1132 | `CMD=ENCD` fields carry opaque encoded data; whether it is also encrypted (T1573) isn't decidable from the capture | Observed |
+| Remote Access Tools | T1219 | NetSupport Manager client ↔ NetSupport Gateway (UA + server banner) | Observed |
+
+v1 used T1027 (Obfuscated Files or Information), which describes files and artifacts on the host, not C2 traffic. T1219 was renamed from "Remote Access Software" to "Remote Access Tools" in ATT&CK v17.
+
+## 8. Real-world relevance — what problem this solves
+
+This capture isn't an exotic one-off. Its chain is fake verification lure → user-run PowerShell → legitimate remote-admin software used as a RAT, and that is one of the most common intrusion patterns of 2025–26:
+
+- **The delivery technique dominates initial access.** Microsoft's Digital Defense Report 2025 attributed 47% of initial-access cases handled by its Defender Experts team to ClickFix, ahead of conventional phishing. Recorded Future assesses it will very likely stay a primary initial-access vector through 2026.
+- **NetSupport is a standard ClickFix payload.** Palo Alto Unit 42 documented a 2025 ClickFix campaign delivering NetSupport RAT across healthcare, legal and other sectors. SANS ISC documented the SmartApeSG ClickFix campaign pushing NetSupport in May 2026. eSentire notes that NetSupport C2 gateway URLs **often contain "fakeurl.htm"**, which is the independent source for this report's recommendation to hunt that path across campaigns.
+- **Abuse of legitimate remote tools is growing fastest.** The Huntress 2026 Cyber Threat Report measured a 277% rise in RMM abuse in 2025, and its team now sees it in almost 40% of incidents it investigates. These tools are signed and trusted, so file-reputation and allowlisting controls tend to wave them through. **The network behaviour is often the clearest evidence.**
+
+**The problem this project addresses:** small and mid-size organisations (and the MSPs serving them) usually have a firewall that allows outbound 443, no TLS inspection, maybe a Suricata or Zeek sensor, and no budget for a commercial NDR. In that setup this chain goes unseen at three points: outbound 443 is assumed to be TLS, PowerShell fetching from the web isn't inspected, and a trusted remote-admin tool looks legitimate. This project shows each of those gaps on a real capture. It provides free, tested detections for each (Suricata rules 1000010–1000012, Splunk/Zeek queries), plus a PCAP triage tool an analyst can run on any capture without a threat-intel subscription.
+
+## 9. Findings and recommendations
+
+**Findings**
+
+1. **Confirmed NetSupport RAT infection** of DESKTOP-5OMVI3L (10.11.10[.]147, edward.winslow), C2 to 93.152.209[.]36:443 / dasiiiitt[.]com from 18:22:07 UTC for the full 2h02m.
+2. **The C2 is plaintext HTTP on 443.** Any "443 = TLS" assumption misses it (T1571).
+3. **The beacon is metronomic:** 60.0–60.3 s, one connection, one request repeated 122×.
+4. **Delivery was PowerShell** fetching from vericheckusgo[.]com, a pattern consistent with ClickFix (INFERENCE).
+5. **The server went silent** after two replies, so detection has to hunt the outbound pattern.
+6. **No bulk exfiltration** was observed; NetSupport's risk is interactive control.
+7. **The noise is instructive:** WPAD, Windows Update, telemetry and a python.org download are separated by User-Agent, SNI and timing, not by volume.
+8. **(v2)** The v1 detections had two defects that testing would have caught: the rules didn't load, and Splunk query 2 couldn't fire on a single-connection beacon. *Detections that haven't been executed aren't detections yet.*
+
+**Recommendations: this incident**
+
+- Deploy rules 1000001–1000004 now; run 1000010–1000012 in alert-only mode for a week to measure noise.
+- Block 93.152.209[.]36 / dasiiiitt[.]com and 96.62.224[.]200 / vericheckusgo[.]com at proxy and DNS. Hunt history for any host that resolved them or POSTed to `/fakeurl.htm`.
+- Isolate and re-image DESKTOP-5OMVI3L; reset edward.winslow's credentials. Two hours of interactive access means process-killing isn't enough cleanup.
+
+**Recommendations: detection engineering**
+
+- Never key a C2 rule on the port. Match the protocol actually on the wire, and alert on mismatches (1000010 / Section 5.4).
+- Treat a PowerShell User-Agent on outbound HTTP as high-value; browsers don't send it.
+- **Test every rule against traffic before shipping it.** Add `suricata -r` on a known-bad and a known-good PCAP to the deployment pipeline (`tests/` is a working template).
+- Inventory approved remote-admin tools. Any NetSupport / RMM traffic to a gateway you don't operate is an incident.
+
+## 10. IOC list (defanged)
+
+| Indicator | Type | Role | Confidence |
+|---|---|---|---|
+| 93.152.209[.]36 | IPv4 | NetSupport C2 (443, plaintext HTTP) | Confirmed by observation |
+| dasiiiitt[.]com | Domain | C2 domain | Confirmed |
+| 96.62.224[.]200 | IPv4 | Delivery server | Confirmed |
+| vericheckusgo[.]com | Domain | Delivery domain | Confirmed |
+| hxxp://93.152.209[.]36/fakeurl.htm | URL | C2 endpoint | Confirmed |
+| hxxp://vericheckusgo[.]com/ | URL | Delivery page (script malicious — ATTRIBUTED) | Confirmed |
+| hxxp://96.62.224[.]200/5555.mp4 | URL | 6,045,311 B (not malicious alone — ATTRIBUTED) | Confirmed |
+| NetSupport Manager/1.3 | User-Agent | RAT client | Confirmed |
+| NetSupport Gateway/1.92 (Windows NT) | Server banner | RAT gateway | Confirmed |
+| crownherliving[.]com, wuntred[.]com, adsmanagertgo[.]click, manageradsforsites[.]com | Domains | Suspected lure | Timing only — validate before blocking |
+| 10.11.10[.]147 / DESKTOP-5OMVI3L / edward.winslow | Internal | Scoping, not blocking | — |
+
+There are no file hashes, because nothing was extracted, and no JA3/JA4, because the C2 has no TLS.
+
+## 11. What I learned
+
+- **A port number is not a protocol.** The C2 ran on 443 with no TLS at all.
+- **The boring fields are the evidence:** a User-Agent, a URI, a DNS answer, a DHCP hostname.
+- **Regularity is a signal, and absence of a response is evidence.**
+- **Separate what you saw from what you inferred**, and say which is which.
+- **Reassembly matters:** the username was invisible to a per-packet scan.
+- **(v2) A detection you haven't run is a hypothesis.** Both v1 detection defects were invisible on paper and obvious the moment the rules were executed. Reviewing my own report against itself also turned up two internal inconsistencies the answer key couldn't have caught.
+- **(v2) Generalise the lesson, not the IOC.** The domain will be different next week; the port mismatch, the metronome and the PowerShell fetch probably won't be.
+
+## 12. Next steps
+
+1. **Run `verify_real_pcap.sh` on the real PCAP** to close the OPEN items, then remove the OPEN labels.
+2. **Capture screenshots A–H** with the filters in Section 4.
+3. **Publish as a repository:** rules, tool, tests and verify script, with a CI job that runs `tests/test_portproof.py` and `suricata -r` on the fixture on every change.
+4. **Extend `portproof`:** JA4 TLS client fingerprints for real-TLS C2; jitter-tolerant beacon scoring; direct Zeek-log input for long captures.
+5. **Correlate with the endpoint:** with Sysmon, the delivery is visible as `powershell.exe` making a network connection (Event ID 3) seconds before an unknown process beacons out. That is the host half of the same story.
+6. **Incident report:** the final project in the series, written for a non-technical audience from this analysis.
+
+## References
+
+- Malware-Traffic-Analysis.net, 2026-11-10 exercise and answers — https://malware-traffic-analysis.net/2026/11/10/
+- MITRE ATT&CK T1219 Remote Access Tools — https://attack.mitre.org/techniques/T1219/ · v17 release notes — https://attack.mitre.org/resources/updates/updates-april-2025/
+- Palo Alto Unit 42, ClickFix campaigns (NetSupport RAT) — https://unit42.paloaltonetworks.com/preventing-clickfix-attack-vector/
+- eSentire, NetSupport RAT ClickFix distribution — https://www.esentire.com/security-advisories/netsupport-rat-ClickFix-distribution
+- SANS ISC, "Unidentified RAT pushes NetSupport RAT" (2026-06-01) — https://isc.sans.edu/diary/Unidentified+RAT+pushes+NetSupport+RAT/33034/
+- Recorded Future Insikt Group, ClickFix campaigns — https://www.recordedfuture.com/research/clickfix-campaigns-targeting-windows-and-macos
+- Microsoft Digital Defense Report 2025 (ClickFix 47% of initial access), as reported by Android Headlines — https://www.androidheadlines.com/2025/10/microsoft-warns-rising-clickfix-attacks-are-fooling-users-into-running-malware.html
+- Huntress, RMM abuse up 277% — https://www.huntress.com/blog/rmm-abuse-trusted-tools-untrusted-hands

@@ -1,0 +1,2 @@
+alert http any any -> any any (msg:"MALWARE [NetSupport RAT] HTTP POST to fakeurl.htm with NetSupport Manager UA"; flow:established,to_server; http.method; content:"POST"; http.uri; content:"/fakeurl.htm"; http.user_agent; content:"NetSupport Manager"; classtype:trojan-activity; sid:1000001; rev:1;)
+alert dns any any -> any any (msg:"MALWARE [NetSupport RAT] DNS lookup for dasiiiitt.com (C2 domain)"; dns.query; content:"dasiiiitt.com"; nocase; endswith; classtype:trojan-activity; sid:1000002; rev:1;)

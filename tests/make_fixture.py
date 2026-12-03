@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Build a SYNTHETIC test capture that copies the *shape* of the Lucky Turkey traffic.
+
+This is a test fixture only. It is not evidence and none of the report's
+findings come from it. It exists so the Suricata rules and the detector can be
+tested without the real PCAP, and so they keep being tested in CI.
+
+Contents (all timestamps 2026-11-10 UTC):
+  * DNS lookups for the delivery and C2 names plus benign names
+  * PowerShell-UA HTTP GET to the delivery host (port 80), then GET /5555.mp4 by bare IP
+  * NetSupport-style plaintext HTTP POSTs on TCP/443, one connection, ~60 s apart
+  * Benign TLS on 443 with irregular timing (telemetry-like)
+  * Benign TLS on 443 with a regular 300 s heartbeat (to test false-positive handling)
+  * Benign browser HTTP GET on port 80
+  * Jittered (45 s +/- 20 %) TLS beacon to a TEST-NET-3 address, one connection per check-in
+"""
+import random
+import sys
+from datetime import datetime, timezone
+
+from scapy.all import DNS, DNSQR, DNSRR, IP, TCP, UDP, Ether, Raw, PcapWriter
+
+random.seed(20261110)
+
+HOST = "10.11.10.147"
+HOST_MAC = "00:12:f0:e5:17:43"
+GW_MAC = "20:e5:2a:b6:93:f1"
+DNS_SRV = "10.11.10.10"
+C2 = "93.152.209.36"
+DELIVERY = "96.62.224.200"
+BING = "23.219.89.37"
+TELEM = "150.171.110.177"
+HEARTBEAT = "52.96.10.20"
+MSFT80 = "23.200.0.80"
+JITTER_C2 = "203.0.113.50"   # TEST-NET-3, documentation-only address
+
+T0 = datetime(2026, 11, 10, 18, 21, 49, tzinfo=timezone.utc).timestamp()
+
+
+class Tcp:
+    """Minimal TCP session writer with consistent seq/ack so IDS reassembly works."""
+
+    def __init__(self, w, sport, dst, dport):
+        self.w, self.sport, self.dst, self.dport = w, sport, dst, dport
+        self.cseq, self.sseq = random.randint(1, 2**31), random.randint(1, 2**31)
+
+    def _c(self, t, flags, data=b""):
+        p = (Ether(src=HOST_MAC, dst=GW_MAC) / IP(src=HOST, dst=self.dst) /
+             TCP(sport=self.sport, dport=self.dport, flags=flags, seq=self.cseq, ack=self.sseq, window=64240))
+        if data:
+            p = p / Raw(data)
+        p.time = t
+        self.w.write(p)
+        self.cseq += len(data) + (1 if "S" in flags or "F" in flags else 0)
+
+    def _s(self, t, flags, data=b""):
+        p = (Ether(src=GW_MAC, dst=HOST_MAC) / IP(src=self.dst, dst=HOST) /
+             TCP(sport=self.dport, dport=self.sport, flags=flags, seq=self.sseq, ack=self.cseq, window=64240))
+        if data:
+            p = p / Raw(data)
+        p.time = t
+        self.w.write(p)
+        self.sseq += len(data) + (1 if "S" in flags or "F" in flags else 0)
+
+    def open(self, t):
+        self.cseq -= 0
+        p = (Ether(src=HOST_MAC, dst=GW_MAC) / IP(src=HOST, dst=self.dst) /
+             TCP(sport=self.sport, dport=self.dport, flags="S", seq=self.cseq))
+        p.time = t
+        self.w.write(p)
+        self.cseq += 1
+        self._s(t + 0.03, "SA")
+        self._c(t + 0.031, "A")
+
+    def send(self, t, data):
+        self._c(t, "PA", data)
+
+    def reply(self, t, data=b""):
+        self._s(t, "PA" if data else "A", data)
+
+    def ack(self, t):
+        self._c(t, "A")
+
+    def close(self, t):
+        self._c(t, "FA")
+        self._s(t + 0.02, "FA")
+        self._c(t + 0.021, "A")
+
+
+def dns(w, t, name, ip, qid):
+    q = (Ether(src=HOST_MAC, dst=GW_MAC) / IP(src=HOST, dst=DNS_SRV) / UDP(sport=50000 + qid, dport=53) /
+         DNS(id=qid, rd=1, qd=DNSQR(qname=name)))
+    q.time = t
+    r = (Ether(src=GW_MAC, dst=HOST_MAC) / IP(src=DNS_SRV, dst=HOST) / UDP(sport=53, dport=50000 + qid) /
+         DNS(id=qid, qr=1, rd=1, ra=1, qd=DNSQR(qname=name), an=DNSRR(rrname=name, ttl=300, rdata=ip)))
+    r.time = t + 0.02
+    w.write(q)
+    w.write(r)
+
+
+def client_hello(sni):
+    """Just enough TLS ClientHello framing for protocol detection (record type 0x16)."""
+    s = sni.encode()
+    sni_ext = (b"\x00\x00" + (len(s) + 5).to_bytes(2, "big") + (len(s) + 3).to_bytes(2, "big") +
+               b"\x00" + len(s).to_bytes(2, "big") + s)
+    body = (b"\x03\x03" + bytes(32) + b"\x00" + b"\x00\x02\x13\x01" + b"\x01\x00" +
+            len(sni_ext).to_bytes(2, "big") + sni_ext)
+    hs = b"\x01" + len(body).to_bytes(3, "big") + body
+    return b"\x16\x03\x01" + len(hs).to_bytes(2, "big") + hs
+
+
+def tls_appdata(n):
+    return b"\x17\x03\x03" + n.to_bytes(2, "big") + bytes(random.getrandbits(8) for _ in range(n))
+
+
+def http_resp(ctype, body, server="Apache/2.4.58 (Ubuntu)"):
+    return (f"HTTP/1.1 200 OK\r\nServer: {server}\r\nContent-Type: {ctype}\r\n"
+            f"Content-Length: {len(body)}\r\n\r\n").encode() + body
+
+
+def ns_post(cmd_body):
+    hdr = (f"POST http://{C2}/fakeurl.htm HTTP/1.1\r\nUser-Agent: NetSupport Manager/1.3\r\n"
+           f"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {len(cmd_body)}\r\n"
+           f"Host: {C2}\r\nConnection: Keep-Alive\r\n\r\n").encode()
+    return hdr + cmd_body
+
+
+class Collector(list):
+    def write(self, pkt):
+        self.append(pkt)
+
+
+def main(out):
+    w = Collector()
+    qid = 1
+
+    # 1. Delivery: DNS + PowerShell GET + bare-IP mp4 fetch (port 80)
+    dns(w, T0 - 0.2, "vericheckusgo.com", DELIVERY, qid); qid += 1
+    s = Tcp(w, 49801, DELIVERY, 80)
+    s.open(T0)
+    s.send(T0 + 0.1, b"GET / HTTP/1.1\r\nUser-Agent: Mozilla/5.0 (Windows NT; Windows NT 10.0; en-US) "
+                     b"WindowsPowerShell/5.1.26100.971\r\nHost: vericheckusgo.com\r\nConnection: Keep-Alive\r\n\r\n")
+    s.reply(T0 + 0.2, http_resp("text/html", b"<html><!-- synthetic placeholder --></html>"))
+    s.ack(T0 + 0.21)
+    s.close(T0 + 1)
+    s = Tcp(w, 49802, DELIVERY, 80)
+    s.open(T0 + 9.1)
+    s.send(T0 + 9.2, f"GET /5555.mp4 HTTP/1.1\r\nUser-Agent: Mozilla/5.0\r\nHost: {DELIVERY}\r\n\r\n".encode())
+    s.reply(T0 + 9.3, http_resp("video/mp4", b"\x00" * 512))
+    s.close(T0 + 10)
+
+    # 2. Benign browser HTTP on port 80
+    s = Tcp(w, 49803, MSFT80, 80)
+    s.open(T0 + 3)
+    s.send(T0 + 3.1, b"GET /connecttest.txt HTTP/1.1\r\nUser-Agent: Microsoft NCSI\r\nHost: www.msftconnecttest.com\r\n\r\n")
+    s.reply(T0 + 3.2, http_resp("text/plain", b"Microsoft Connect Test", server="Microsoft-IIS/10.0"))
+    s.close(T0 + 4)
+
+    # 3. C2: DNS, then one TCP/443 connection carrying plaintext HTTP POSTs
+    t = T0 + 16.2
+    dns(w, t, "dasiiiitt.com", C2, qid); qid += 1
+    t += 1.6
+    c2 = Tcp(w, 49810, C2, 443)
+    c2.open(t)
+    poll = b"CMD=POLL\nINFO=1\nACK=1\n" + b"\x00" * 196            # 218-byte first body
+    heartbeat = b"CMD=ENCD\nES=1\nDATA=" + bytes(random.getrandbits(8) for _ in range(233))  # 252 bytes
+    c2.send(t + 0.2, ns_post(poll))
+    c2.reply(t + 0.4, b"HTTP/1.1 200 OK\r\nServer: NetSupport Gateway/1.92 (Windows NT)\r\n"
+                      b"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 40\r\n\r\n" + b"CMD=ENCD\nES=1\nDATA=" + b"\x01" * 21)
+    c2.send(t + 0.6, ns_post(b"CMD=ENCD\nES=1\nDATA=" + b"\x02" * 233))
+    c2.reply(t + 0.8, b"HTTP/1.1 200 OK\r\nServer: NetSupport Gateway/1.92 (Windows NT)\r\n"
+                      b"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 40\r\n\r\n" + b"CMD=ENCD\nES=1\nDATA=" + b"\x03" * 21)
+    c2.send(t + 0.9, ns_post(b"CMD=ENCD\nES=1\nDATA=" + b"\x04" * 233))
+    c2.reply(t + 0.95)
+    bt = t + 0.9
+    for _ in range(122):
+        bt += 60.0 + random.uniform(0.0, 0.3)
+        c2.send(bt, ns_post(heartbeat))
+        c2.reply(bt + 0.05)
+    c2_end = bt
+
+    # 4. Benign TLS on 443, irregular telemetry-style bursts
+    tt = T0 + 30
+    sport = 49900
+    while tt < c2_end:
+        s = Tcp(w, sport, TELEM, 443); sport += 1
+        s.open(tt)
+        s.send(tt + 0.05, client_hello("v10.events.data.microsoft.com"))
+        s.reply(tt + 0.1, tls_appdata(random.randint(800, 3000)))
+        for k in range(random.randint(1, 4)):
+            s.send(tt + 0.2 + k * 0.1, tls_appdata(random.randint(200, 6000)))
+        s.close(tt + 1)
+        tt += random.choice([5, 12, 30, 45, 45, 90, 180, 240]) + random.uniform(0, 20)
+
+    # 5. Benign TLS on 443, regular 300 s keep-alive on one connection (false-positive bait)
+    hb = Tcp(w, 49990, HEARTBEAT, 443)
+    hb.open(T0 + 40)
+    hb.send(T0 + 40.1, client_hello("outlook.office365.com"))
+    hb.reply(T0 + 40.2, tls_appdata(1500))
+    ht = T0 + 40.2
+    while ht + 300 < c2_end:
+        ht += 300 + random.uniform(-1.5, 1.5)
+        hb.send(ht, tls_appdata(random.choice([95, 95, 96])))
+        hb.reply(ht + 0.04, tls_appdata(60))
+
+    # 5b. Jittered C2-like beacon over real TLS on 443: new connection each time,
+    #     45 s +/- 20 % with ~10 % missed beats. TEST-NET-3 address (203.0.113.0/24),
+    #     so it can never be confused with a real indicator. Suricata content rules
+    #     cannot see this; it exists to test portproof's jitter-tolerant scoring.
+    jt = T0 + 50
+    sport = 51000
+    while jt < c2_end:
+        s = Tcp(w, sport, JITTER_C2, 443); sport += 1
+        s.open(jt)
+        s.send(jt + 0.05, client_hello("cdn-sync-check.example"))
+        s.reply(jt + 0.1, tls_appdata(120))
+        s.send(jt + 0.2, tls_appdata(310))
+        s.close(jt + 0.5)
+        jt += 45 * random.uniform(0.8, 1.2) * (2 if random.random() < 0.1 else 1)
+
+    # 6. Benign Bing over TLS, single burst
+    dns(w, T0 + 5, "www.bing.com", BING, qid); qid += 1
+    s = Tcp(w, 49995, BING, 443)
+    s.open(T0 + 5.1)
+    s.send(T0 + 5.2, client_hello("www.bing.com"))
+    s.reply(T0 + 5.3, tls_appdata(4000))
+    s.close(T0 + 6)
+    w.sort(key=lambda p: float(p.time))
+    pw = PcapWriter(out, sync=True)
+    for p in w:
+        pw.write(p)
+    pw.close()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else "synthetic_lucky_turkey_shape.pcap")

@@ -1,0 +1,23 @@
+name: detections
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tshark, Suricata, scapy
+        run: |
+          sudo apt-get update -q
+          echo "wireshark-common wireshark-common/install-setuid boolean false" | sudo debconf-set-selections
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q tshark suricata
+          pip install scapy
+      - name: Build synthetic fixtures (PCAP + Zeek-schema logs)
+        run: |
+          python3 -I tests/make_fixture.py tests/synthetic.pcap
+          python3 -I tests/make_zeek_fixture.py tests/synthetic.pcap tests/zeek_fixture
+      - name: Suricata rules load and fire exactly where expected
+        run: python3 -I tests/check_suricata.py
+      - name: portproof regression tests
+        run: python3 -I tests/test_portproof.py
+      - name: Beacon scoring detection / false-positive table
+        run: python3 -I tests/beacon_sim.py
