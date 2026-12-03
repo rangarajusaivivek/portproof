@@ -19,6 +19,7 @@ if not os.path.exists(os.path.join(zdir, "conn.log")):
     subprocess.run([sys.executable, "-I", os.path.join(HERE, "make_zeek_fixture.py"), fixture, zdir], check=True)
 
 C2, DELIVERY, HEARTBEAT, JITTER, TELEM = "93.152.209.36", "96.62.224.200", "52.96.10.20", "203.0.113.50", "150.171.110.177"
+KEEPALIVE = "23.219.89.37"
 
 
 def by(res, t, ip):
@@ -44,6 +45,10 @@ checks = {
     "pcap: jittered TLS beacon caught (one connection per check-in)": by(p, "beaconing", JITTER) and by(p, "beaconing", JITTER)[0]["beacon_mode"] == "jittered",
     "pcap: irregular telemetry NOT flagged": not by(p, "beaconing", TELEM),
     "pcap: regular heartbeat IS flagged (expected; allowlist it)": bool(by(p, "beaconing", HEARTBEAT)),
+    "pcap: TCP keep-alives on an idle TLS session NOT a beacon": not by(p, "beaconing", KEEPALIVE),
+    "pcap: NetSupport bare-LF HTTP parsed (UA flagged)": any(x.get("user_agent", "").startswith("NetSupport") for x in by(p, "scripted_http_client", C2)),
+    "pcap: bare-LF framing flagged on C2 only": bool(by(p, "nonstandard_http_framing", C2))
+        and all(x["server"]["ip"] == C2 for x in p["findings"] if x["type"] == "nonstandard_http_framing"),
     "pcap: allowlist suppresses heartbeat": not [x for x in analyse(fixture, allow=["office365.com"])["findings"] if x["server"]["ip"] == HEARTBEAT],
     # Zeek mode
     "zeek: C2 ranks first": z["server_scores"][0]["server"]["ip"] == C2,
@@ -58,6 +63,16 @@ checks = {
     "sim: Poisson timing false positives = 0": rate(lambda r: r.expovariate(1 / 60)) == 0,
     "sim: semi-regular gamma(k=4) false positives = 0": rate(lambda r: r.gammavariate(4, 15)) == 0,
 }
+# Optional: the real exercise capture (set REAL_PCAP=/path/to/2026-11-10-traffic-analysis-exercise.pcap)
+real = os.environ.get("REAL_PCAP")
+if real and os.path.exists(real):
+    r = analyse(real)
+    flagged = sorted({x["server"]["ip"] for x in r["findings"]})
+    checks["real: exactly two servers flagged (C2, delivery)"] = flagged == sorted([C2, DELIVERY])
+    checks["real: C2 ranks first"] = r["server_scores"][0]["server"]["ip"] == C2
+    checks["real: C2 beacon is 60 s metronome, 232-byte requests"] = (
+        abs(by(r, "beaconing", C2)[0]["interval_median_s"] - 60.14) < 0.1 and by(r, "beaconing", C2)[0]["repeated_size_bytes"] == 232)
+
 for k, ok in checks.items():
     print(("PASS " if ok else "FAIL ") + k)
 sys.exit(0 if all(checks.values()) else 1)

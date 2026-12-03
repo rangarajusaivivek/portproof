@@ -83,8 +83,12 @@ def sni_from_hello(p: bytes):
 
 
 def parse_http_request(p: bytes):
-    head, _, body = p.partition(b"\r\n\r\n")
-    lines = head.split(b"\r\n")
+    """Parse a request with CRLF framing (RFC 9112) or bare-LF framing. Bare LF is recorded: browsers and
+    mainstream HTTP libraries never send it, but NetSupport's client does (seen in the Lucky Turkey capture)."""
+    crlf = b"\r\n\r\n" in p[:4096] or (b"\r\n" in p[:200])
+    term, eol = (b"\r\n\r\n", b"\r\n") if crlf else (b"\n\n", b"\n")
+    head, _, body = p.partition(term)
+    lines = head.split(eol)
     try:
         method, uri, _ = lines[0].decode("latin-1").split(" ", 2)
     except ValueError:
@@ -95,7 +99,7 @@ def parse_http_request(p: bytes):
         hdr[k.strip().lower()] = v.strip()
     return {"method": method, "uri": uri, "host": hdr.get("host", ""), "ua": hdr.get("user-agent", ""),
             "content_length": int(hdr["content-length"]) if hdr.get("content-length", "").isdigit() else None,
-            "header_bytes": len(head) + 4}
+            "header_bytes": len(head) + len(term), "bare_lf": not crlf}
 
 
 def ts(t):
@@ -154,7 +158,7 @@ def beacon_finding(cli, server, dport, proto, conns, nmsgs, b, times, top_size, 
 
 
 class Flow:
-    __slots__ = ("cli", "srv", "sport", "dport", "first", "last", "proto", "sni", "msgs", "last_cpay",
+    __slots__ = ("cli", "srv", "sport", "dport", "first", "last", "proto", "sni", "msgs", "last_cpay", "cnext", "keepalives",
                  "cur_size", "cbytes", "sbytes", "spayloads")
 
     def __init__(self, cli, srv, sport, dport, t):
@@ -167,6 +171,8 @@ class Flow:
         self.cur_size = 0
         self.cbytes = self.sbytes = 0
         self.spayloads = 0
+        self.cnext = None       # next expected client sequence number
+        self.keepalives = 0
 
 
 def analyse(path, min_events=10, max_cv=0.15, allow=(), beat_tol=0.3, min_beat_share=0.8):
@@ -217,6 +223,15 @@ def analyse(path, min_events=10, max_cv=0.15, allow=(), beat_tol=0.3, min_beat_s
                 continue
             from_client = (ip.src, tcp.sport) == key[0]
             if from_client:
+                # TCP keep-alive probe: 0-1 byte segment re-sending the last acknowledged byte (seq = next-1).
+                # Windows sends these every 45 s on idle connections; counting them as messages makes every
+                # idle TLS session look like a beacon (found on the real Lucky Turkey capture).
+                if len(pay) <= 1 and f.cnext is not None and (tcp.seq + 1) % 2**32 == f.cnext:
+                    f.keepalives += 1
+                    continue
+                end = (tcp.seq + len(pay)) % 2**32
+                if f.cnext is None or ((end - f.cnext) % 2**32) < 2**31:
+                    f.cnext = end
                 f.cbytes += len(pay)
                 if f.proto is None:
                     f.proto = classify(pay)
@@ -309,6 +324,14 @@ def detect(flows, http, dns_names, capture, allow=(), min_events=10, max_cv=0.15
                     "request": f'{r["method"]} {r["uri"]}', "user_agent": r["ua"], "first_seen": ts(r["time"]),
                     "why": f"User-Agent identifies {what}; a browser never sends this."})
                 break
+        if r.get("bare_lf") and ("lf", r["cli"], r["srv"]) not in seen:
+            seen.add(("lf", r["cli"], r["srv"]))
+            findings.append({
+                "type": "nonstandard_http_framing", "severity": "medium", "attack": ["T1071.001"], "client": r["cli"],
+                "server": label(r["srv"], host=r["host"]), "dport": r["dport"], "request": f'{r["method"]} {r["uri"]}',
+                "user_agent": r["ua"], "first_seen": ts(r["time"]),
+                "why": "HTTP request uses bare LF line endings instead of CRLF. Browsers and standard HTTP "
+                       "libraries never do this; custom or legacy malware clients often do."})
         if IPV4.match(r["host"] or "") and ("ip", r["cli"], r["srv"]) not in seen:
             seen.add(("ip", r["cli"], r["srv"]))
             findings.append({
@@ -318,7 +341,8 @@ def detect(flows, http, dns_names, capture, allow=(), min_events=10, max_cv=0.15
                 "why": "HTTP Host header is a bare IP address (no domain name)."})
 
     # Score per server so correlated weak signals outrank a single strong one.
-    weight = {"port_protocol_mismatch": 40, "beaconing": 35, "scripted_http_client": 20, "bare_ip_http_host": 5}
+    weight = {"port_protocol_mismatch": 40, "beaconing": 35, "scripted_http_client": 20,
+              "nonstandard_http_framing": 15, "bare_ip_http_host": 5}
     score = Counter()
     for fd in findings:
         score[fd["server"]["ip"]] += weight[fd["type"]] + (10 if fd["severity"] == "high" else 0)

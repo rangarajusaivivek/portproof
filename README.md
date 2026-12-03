@@ -12,7 +12,7 @@ The repository turns that analysis into detections that are **executed in CI**, 
 | `tests/make_fixture.py` | Builds a **synthetic** PCAP with the same traffic shape plus decoys (test fixture, not evidence) |
 | `tests/make_zeek_fixture.py` | Derives Zeek-schema logs from the fixture with tshark (not produced by Zeek itself) |
 | `tests/check_suricata.py` | Asserts exact alert counts per rule and server; fails if a rule stops loading or fires on a decoy |
-| `tests/test_portproof.py` | 20 regression checks across PCAP mode, Zeek mode and beacon scoring |
+| `tests/test_portproof.py` | 23 regression checks across PCAP mode, Zeek mode and beacon scoring, plus 3 on the real capture when `REAL_PCAP` is set |
 | `tests/beacon_sim.py` | Monte Carlo detection / false-positive table for the beacon scoring |
 | `verify_real_pcap.sh` | Re-measures every number the report marks OPEN on the real capture |
 
@@ -38,6 +38,10 @@ The repository turns that analysis into detections that are **executed in CI**, 
 | Poisson, bursty telemetry, lognormal browsing, gamma(k=4) | 0 % |
 
 These are timing models, not production traffic: real-network false-positive rates still need measuring.
+
+## On the real capture (v2.2)
+
+SHA-256 matches the published sample. All 7 Suricata rules fire exactly as on the fixture (125 / 1 / 2 / 1 / 3 / 1 / 125) and on nothing else. `portproof` flags exactly two of 231 flows' servers, the C2 and the delivery host, after two fixes the real traffic forced: TCP keep-alive probes are no longer counted as beacon messages, and NetSupport's bare-LF HTTP framing is parsed (and now flagged).
 
 ## Safety
 

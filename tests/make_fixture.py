@@ -12,6 +12,7 @@ Contents (all timestamps 2026-11-10 UTC):
   * Benign TLS on 443 with irregular timing (telemetry-like)
   * Benign TLS on 443 with a regular 300 s heartbeat (to test false-positive handling)
   * Benign browser HTTP GET on port 80
+  * Idle TLS session with Windows TCP keep-alives every 45 s (false-positive bait)
   * Jittered (45 s +/- 20 %) TLS beacon to a TEST-NET-3 address, one connection per check-in
 """
 import random
@@ -32,7 +33,8 @@ BING = "23.219.89.37"
 TELEM = "150.171.110.177"
 HEARTBEAT = "52.96.10.20"
 MSFT80 = "23.200.0.80"
-JITTER_C2 = "203.0.113.50"   # TEST-NET-3, documentation-only address
+JITTER_C2 = "203.0.113.50"
+KEEPALIVE_SRV = "23.219.89.37"   # TEST-NET-3, documentation-only address
 
 T0 = datetime(2026, 11, 10, 18, 21, 49, tzinfo=timezone.utc).timestamp()
 
@@ -78,6 +80,14 @@ class Tcp:
     def reply(self, t, data=b""):
         self._s(t, "PA" if data else "A", data)
 
+    def keepalive(self, t):
+        """Windows TCP keep-alive: 1 byte at seq = next-1 (re-sends the last byte already acknowledged)."""
+        p = (Ether(src=HOST_MAC, dst=GW_MAC) / IP(src=HOST, dst=self.dst) /
+             TCP(sport=self.sport, dport=self.dport, flags="A", seq=self.cseq - 1, ack=self.sseq, window=64240) /
+             Raw(b"\x00"))
+        p.time = t
+        self.w.write(p)
+
     def ack(self, t):
         self._c(t, "A")
 
@@ -119,9 +129,11 @@ def http_resp(ctype, body, server="Apache/2.4.58 (Ubuntu)"):
 
 
 def ns_post(cmd_body):
-    hdr = (f"POST http://{C2}/fakeurl.htm HTTP/1.1\r\nUser-Agent: NetSupport Manager/1.3\r\n"
-           f"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {len(cmd_body)}\r\n"
-           f"Host: {C2}\r\nConnection: Keep-Alive\r\n\r\n").encode()
+    """NetSupport client request framing as observed in the real capture: bare LF line endings (not CRLF)
+    and a space-padded Content-Length (e.g. 'Content-Length:    84')."""
+    hdr = (f"POST http://{C2}/fakeurl.htm HTTP/1.1\nUser-Agent: NetSupport Manager/1.3\n"
+           f"Content-Type: application/x-www-form-urlencoded\nContent-Length: {len(cmd_body):>5}\n"
+           f"Host: {C2}\nConnection: Keep-Alive\n\n").encode()
     return hdr + cmd_body
 
 
@@ -162,15 +174,16 @@ def main(out):
     t += 1.6
     c2 = Tcp(w, 49810, C2, 443)
     c2.open(t)
-    poll = b"CMD=POLL\nINFO=1\nACK=1\n" + b"\x00" * 196            # 218-byte first body
-    heartbeat = b"CMD=ENCD\nES=1\nDATA=" + bytes(random.getrandbits(8) for _ in range(233))  # 252 bytes
+    # Body sizes as measured on the real capture: POLL 22 B, then 84 B and 250 B, then a 36 B heartbeat x122.
+    poll = b"CMD=POLL\nINFO=1\nACK=1\n"                                   # 22 bytes
+    heartbeat = b"CMD=ENCD\nES=1\nDATA=" + bytes(random.getrandbits(8) for _ in range(17))  # 36 bytes
     c2.send(t + 0.2, ns_post(poll))
     c2.reply(t + 0.4, b"HTTP/1.1 200 OK\r\nServer: NetSupport Gateway/1.92 (Windows NT)\r\n"
                       b"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 40\r\n\r\n" + b"CMD=ENCD\nES=1\nDATA=" + b"\x01" * 21)
-    c2.send(t + 0.6, ns_post(b"CMD=ENCD\nES=1\nDATA=" + b"\x02" * 233))
+    c2.send(t + 0.6, ns_post(b"CMD=ENCD\nES=1\nDATA=" + b"\x02" * 65))
     c2.reply(t + 0.8, b"HTTP/1.1 200 OK\r\nServer: NetSupport Gateway/1.92 (Windows NT)\r\n"
                       b"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 40\r\n\r\n" + b"CMD=ENCD\nES=1\nDATA=" + b"\x03" * 21)
-    c2.send(t + 0.9, ns_post(b"CMD=ENCD\nES=1\nDATA=" + b"\x04" * 233))
+    c2.send(t + 0.9, ns_post(b"CMD=ENCD\nES=1\nDATA=" + b"\x04" * 231))
     c2.reply(t + 0.95)
     bt = t + 0.9
     for _ in range(122):
@@ -217,6 +230,19 @@ def main(out):
         s.send(jt + 0.2, tls_appdata(310))
         s.close(jt + 0.5)
         jt += 45 * random.uniform(0.8, 1.2) * (2 if random.random() < 0.1 else 1)
+
+    # 5c. Idle TLS session kept open with Windows-style TCP keep-alives: a 1-byte segment re-sending the last
+    #     acknowledged byte (seq = next-1) every 45 s. Found on the real capture (Bing, Azure Front Door);
+    #     a beacon detector that counts these as messages raises false positives on every idle session.
+    ka = Tcp(w, 49996, KEEPALIVE_SRV, 443)
+    ka.open(T0 + 60)
+    ka.send(T0 + 60.1, client_hello("www.bing.com"))
+    ka.reply(T0 + 60.2, tls_appdata(3000))
+    kt = T0 + 60.2
+    while kt + 45 < c2_end:
+        kt += 45.0 + random.uniform(0, 0.05)
+        ka.keepalive(kt)
+        ka._s(kt + 0.03, "A")
 
     # 6. Benign Bing over TLS, single burst
     dns(w, T0 + 5, "www.bing.com", BING, qid); qid += 1
