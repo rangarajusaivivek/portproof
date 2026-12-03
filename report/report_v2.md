@@ -1,12 +1,12 @@
-# Wireshark PCAP Analysis — NetSupport RAT Infection ("The Lucky Turkey") — v2
+# Wireshark PCAP Analysis — NetSupport RAT Infection ("The Lucky Turkey") — v2.1
 
-**Analyst:** Sai Vivek Rangaraju  **v1:** 3 December 2026  **v2:** 3 December 2026 (review, tested detections, new tool)  
+**Analyst:** Sai Vivek Rangaraju  **v1:** 3 December 2026  **v2.1:** 3 December 2026 (review, tested detections, new tool, CI)  
 **Sample:** Malware-Traffic-Analysis.net traffic analysis exercise, 2026-11-10 — "The Lucky Turkey" (NetSupport RAT)  
 **Verdict:** CONFIRMED NETSUPPORT RAT INFECTION — plaintext HTTP C2 beaconing every 60 seconds to 93.152.209[.]36:443, on a host that fetched its loader from vericheckusgo[.]com with PowerShell minutes earlier.
 
 <div class="box" markdown="1">
 
-**What changed in v2**
+**What changed in v2 and v2.1**
 
 1. **Detections are now tested, not just written.** The v1 Suricata rules, as printed (one option per line), **do not load**: Suricata 7.0.3 rejects them with a parse error and raises 0 alerts. Rewritten one per line, they load and fire. The rule set grows from 2 rules to 7, including three behaviour rules that don't depend on any IOC.
 2. **v1 Splunk query 2 could not have caught this infection.** It counted 60-second buckets in Zeek `conn.log`, which logs one row per *connection* when it closes. This C2 was one connection for 2h02m, so it gives one row and never reaches 20 intervals. It is rebuilt on per-request `http.log` data, and the `dest_port=443` filter (which contradicted this report's own lesson) is gone.
@@ -14,7 +14,9 @@
 4. **New tool, `portproof`:** an IOC-free PCAP triage script that turns the report's three lessons (port ≠ protocol, regularity is a signal, browsers don't identify as PowerShell) into code. It ships with regression tests.
 5. **One-command re-verification** (`verify_real_pcap.sh`) re-measures every number still marked OPEN below.
 6. **Real-world context added** (Section 8): where this attack chain sits in 2025–26 threat data, and what problem this work addresses.
-7. **Small fixes:** the DNS→SYN gap (1.6 s, not "1 and 4 seconds"); a request-size inconsistency is now marked OPEN instead of stated; the SMB count is marked OPEN; the "/fakeurl.htm is reused" recommendation now cites a source; the Wireshark filters in Section 4 can be pasted as written.
+7. **(v2.1) `portproof` catches jittered beacons and reads Zeek logs.** Tested detection is 100% up to ±30% interval jitter, with 0% false positives on four non-beacon timing models (Section 6.2). It also runs on a directory of Zeek logs, such as Security Onion's.
+8. **(v2.1) Everything is a repository with CI:** every push re-runs the Suricata exact-count check, 20 regression checks and the beacon simulation.
+9. **Small fixes:** the DNS→SYN gap (1.6 s, not "1 and 4 seconds"); a request-size inconsistency is now marked OPEN instead of stated; the SMB count is marked OPEN; the "/fakeurl.htm is reused" recommendation now cites a source; the Wireshark filters in Section 4 can be pasted as written.
 
 </div>
 
@@ -144,7 +146,7 @@ At 18:21:52–58 the host pulled 11,513,163 bytes from 167.82.48[.]223 (SNI www.
 
 ## 4. Evidence and screenshots
 
-v1's evidence files (raw PCAP, tshark protocol hierarchy, HTTP list, Kerberos filter output, NetSupport POST count, scapy scripts and outputs) are in the original working folder. v2 adds `detection/lucky_turkey.rules`, `tool/portproof.py`, `tests/` and `verify_real_pcap.sh`.
+v1's evidence files (raw PCAP, tshark protocol hierarchy, HTTP list, Kerberos filter output, NetSupport POST count, scapy scripts and outputs) are in the original working folder. v2 adds `detection/lucky_turkey.rules`, `tool/portproof.py`, `tests/`, `verify_real_pcap.sh` and (v2.1) a CI workflow; the v1 rules are kept under `detection/v1_for_reference/`, including the multi-line form that fails to load.
 
 Screenshots to capture before publishing (still placeholders, none fabricated). The display filters use **live** values so they can be pasted straight into Wireshark:
 
@@ -221,7 +223,7 @@ Field names follow the Splunk Add-on for Zeek; adjust to your mapping.
 
 ### 5.5 How the detections were tested
 
-The real PCAP couldn't be fetched into the v2 environment (the site was blocked by the sandbox network allowlist). So v2 built a **synthetic fixture**, `tests/make_fixture.py`, that copies the observed shape: PowerShell GET to the delivery host, bare-IP mp4 fetch, DNS lookups, 125 NetSupport-style POSTs on one TCP/443 connection about 60 s apart, plus **decoys** (irregular TLS telemetry on 443, a perfectly regular 300 s TLS heartbeat to an Office 365 name, a port-80 browser request).
+The real PCAP couldn't be fetched into the v2 environment (the site was blocked by the sandbox network allowlist). So v2 built a **synthetic fixture**, `tests/make_fixture.py`, that copies the observed shape: PowerShell GET to the delivery host, bare-IP mp4 fetch, DNS lookups, 125 NetSupport-style POSTs on one TCP/443 connection about 60 s apart, plus **decoys** (irregular TLS telemetry on 443, a perfectly regular 300 s TLS heartbeat to an Office 365 name, a port-80 browser request, and in v2.1 a jittered TLS beacon to a documentation-only address).
 
 | Rule | Alerts on fixture | Fired on |
 |---|---:|---|
@@ -237,12 +239,14 @@ The real PCAP couldn't be fetched into the v2 environment (the site was blocked 
 
 ## 6. `portproof` — turning the lessons into a reusable detector (new)
 
+### 6.1 Design and results
+
 Every signal in this report's v1 detections is campaign-specific: a domain, an IP, a URI, a User-Agent. The next NetSupport campaign changes all four. `portproof` looks only for behaviour:
 
 | Signal | How it is measured | Lesson it encodes |
 |---|---|---|
 | Port/protocol mismatch | Classifies the first client payload of each TCP flow (TLS record, HTTP method, SSH banner…) and compares it with the port's expected protocol | A port number is not a protocol |
-| Beaconing | Groups client messages per client→server:port *across connections*, drops start-up bursts, computes interval mean, spread and coefficient of variation, and the share of identical message sizes | Regularity is itself a signal |
+| Beaconing | Groups client messages per client→server:port *across connections* and drops start-up bursts. Two tests: **metronome** (coefficient of variation ≤ 0.15) and **on-beat** (≥ 80% of gaps within ±30% of 1×, 2× or 3× the median gap, which tolerates jitter and missed check-ins) | Regularity is itself a signal, even when it's blurred on purpose |
 | Scripted HTTP client | User-Agent patterns for PowerShell, curl, wget, Python, certutil, Go, NetSupport, and a bare `Mozilla/5.0` | Browsers don't identify as PowerShell |
 | Bare-IP Host | HTTP Host header that's an IP address | Weak, but it adds up |
 
@@ -255,10 +259,34 @@ Signals are **scored per server**, so several independent weak signals outrank o
 | 1 | 93.152.209[.]36 (dasiiiitt[.]com) | 130 | HTTP-on-443 mismatch · beacon 60.2 s, CV 0.002, 122/123 identical sizes · NetSupport UA · bare-IP Host |
 | 2 | 96.62.224[.]200 (vericheckusgo[.]com) | 55 | PowerShell UA · bare `Mozilla/5.0` UA · bare-IP Host |
 | 3 | 52.96.10[.]20 (outlook.office365[.]com) | 45 | Beacon 300 s (the decoy). **Correctly ranked below both malicious hosts; removed by `--allow office365.com`** |
+| 4 | 203.0.113[.]50 (documentation-only address) | 35 | **Jittered** TLS beacon, 45 s ±20%, with missed check-ins, a new connection each time. **No Suricata rule fires on it**; `portproof` is the only layer that sees it |
 
-The irregular-telemetry decoy is **not** flagged. The regular Office 365 heartbeat **is** flagged, and that is deliberate and honest: regularity alone can't tell a heartbeat from a RAT. What separates them here is the port/protocol mismatch, the absence of a scripted User-Agent, and the analyst's allowlist. `tests/test_portproof.py` turns these outcomes into 9 regression checks (all pass).
+The irregular-telemetry decoy is **not** flagged. The regular Office 365 heartbeat **is** flagged, and that is deliberate and honest: regularity alone can't tell a heartbeat from a RAT. What separates them here is the port/protocol mismatch, the absence of a scripted User-Agent, and the analyst's allowlist. `tests/test_portproof.py` turns these outcomes, plus the Zeek-mode and simulation results below, into 20 regression checks (all pass).
 
-**Limits, stated plainly:** `portproof` can't see inside TLS. A RAT that uses real TLS on 443 with randomised (jittered) intervals defeats the mismatch and beacon checks. For that case the next steps are TLS client fingerprints (JA4) and host telemetry (Section 9). It is built for triage of a capture, not for line-rate monitoring.
+### 6.2 Jitter-tolerant scoring, measured
+
+Real RATs often randomise their check-in interval specifically to defeat regularity tests like v2's first version (CV only). `tests/beacon_sim.py` measures the current scoring on 1,000 simulated two-hour hosts per scenario:
+
+| Timing | Measure | Rate |
+|---|---|---:|
+| 60 s beacon, ±0% / ±10% / ±20% / ±30% jitter | Detected | 100% each |
+| 60 s beacon, ±35% jitter | Detected | 94.9% |
+| 60 s beacon, ±40% / ±50% jitter | Detected | 19.6% / 0.1% |
+| 60 s ±30%, with 10% of check-ins missed | Detected | 99.8% |
+| Poisson (memoryless) timing, mean 60 s | False positive | 0.0% |
+| Bursty telemetry mix | False positive | 0.0% |
+| Human browsing (lognormal gaps) | False positive | 0.0% |
+| Semi-regular random timing (gamma, k = 4) | False positive | 0.0% |
+
+The tolerance was chosen from a sweep. Widening it to ±40% catches ±40% jitter but starts producing false positives on the gamma model (2.3%), so the default is ±30% and `--beat-tol` exposes the trade-off. **These are timing models, not production traffic.** Real-network false-positive rates still have to be measured, and a beacon with more than ±40% jitter evades the check by design.
+
+### 6.3 Zeek-log mode
+
+`portproof` also accepts a directory of Zeek logs (`conn`, `http`, `dns`, `ssl`; TSV or JSON; gzip accepted), so it can run over days of sensor data instead of one capture. Protocol comes from Zeek's own content-based service detection, and beacon events from `http.log` requests and `conn.log` connection starts. Tested on Zeek-schema logs derived from the fixture with tshark (real Zeek wasn't installable in the build environment), it reproduces the PCAP-mode ranking: C2 first, mismatch, metronome, PowerShell UA, the jittered beacon. One documented difference: a beacon riding **one long-lived TLS connection** has a single `conn.log` row, so Zeek mode can't time it. PCAP mode can.
+
+### 6.4 Limits, stated plainly
+
+`portproof` can't see inside TLS. Real TLS on 443, plus heavy jitter (over ±40%) or traffic shaped to look like browsing, defeats the mismatch and beacon checks. The next layers for that case are TLS client fingerprints (JA4) and host telemetry (Section 12). It is a triage tool for captures and log batches, not a line-rate sensor.
 
 ## 7. MITRE ATT&CK mapping (observed only)
 
@@ -343,8 +371,8 @@ There are no file hashes, because nothing was extracted, and no JA3/JA4, because
 
 1. **Run `verify_real_pcap.sh` on the real PCAP** to close the OPEN items, then remove the OPEN labels.
 2. **Capture screenshots A–H** with the filters in Section 4.
-3. **Publish as a repository:** rules, tool, tests and verify script, with a CI job that runs `tests/test_portproof.py` and `suricata -r` on the fixture on every change.
-4. **Extend `portproof`:** JA4 TLS client fingerprints for real-TLS C2; jitter-tolerant beacon scoring; direct Zeek-log input for long captures.
+3. ~~Publish as a repository with CI~~ **Done in v2.1:** git repository, GitHub Actions workflow (fixtures → Suricata exact-count check → 20 regression checks → beacon simulation). Push it to GitHub to make it public.
+4. ~~Jitter-tolerant scoring; Zeek-log input~~ **Done in v2.1.** Still open: JA4 TLS client fingerprints for real-TLS C2, and measuring false positives on a week of real traffic (for example a home-lab Security Onion sensor).
 5. **Correlate with the endpoint:** with Sysmon, the delivery is visible as `powershell.exe` making a network connection (Event ID 3) seconds before an unknown process beacons out. That is the host half of the same story.
 6. **Incident report:** the final project in the series, written for a non-technical audience from this analysis.
 
