@@ -10,7 +10,8 @@ jobs:
           sudo apt-get update -q
           echo "wireshark-common wireshark-common/install-setuid boolean false" | sudo debconf-set-selections
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q tshark suricata
-          pip install scapy
+          sudo python3 -m pip install --break-system-packages scapy
+          python3 -I -c "import scapy; print('scapy', scapy.VERSION)"
       - name: Build synthetic fixtures (PCAP + Zeek-schema logs)
         run: |
           python3 -I tests/make_fixture.py tests/synthetic.pcap

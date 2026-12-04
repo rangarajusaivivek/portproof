@@ -45,7 +45,7 @@ Its first run on the real capture failed in two ways that the synthetic fixture 
 ## Quick start
 
 ```bash
-sudo apt-get install tshark suricata && pip install scapy
+sudo apt-get install tshark suricata && sudo python3 -m pip install --break-system-packages scapy
 
 # build the synthetic fixtures and run every check (what CI runs)
 python3 -I tests/make_fixture.py tests/synthetic.pcap
