@@ -17,7 +17,7 @@
 7. **(v2.1) `portproof` catches jittered beacons and reads Zeek logs.** Tested detection is 100% up to ±30% interval jitter, with 0% false positives on four non-beacon timing models (Section 6.2). It also runs on a directory of Zeek logs, such as Security Onion's.
 8. **(v2.1) Everything is a repository with CI:** every push re-runs the Suricata exact-count check, 23 regression checks and the beacon simulation.
 9. **(v2.2) Real-capture run.** The capture hash matches. All 7 Suricata rules produce exactly the predicted alerts and none on ~30,000 legitimate packets. `portproof` found **two bugs** that the fixture had hidden (TCP keep-alives counted as beacons; NetSupport's non-standard HTTP not parsed). Both are fixed and regression-tested, and it now flags exactly two servers (C2 and delivery) across 231 flows. Two v1 figures were wrong and are corrected (the request and body sizes, and the HTTP request count); one was correct but incomplete (the ad-host packet count counted only one direction). One finding is new: a ~6 MB download hidden behind Encrypted Client Hello (Step 3).
-10. **(v2.3) TLS client fingerprints (JA4) added and checked against Wireshark: 122 of 122 real ClientHellos match.** They change one conclusion: the 11.5 MB python.org download was **not made by the browser**. Its fingerprint is the Windows system TLS stack, and it started 2.1 s after the PowerShell fetch, between the two delivery downloads. It is reclassified from "background" to "possibly part of the delivery chain" (Step 5).
+10. **(v2.3) TLS client fingerprints (JA4) added and checked against Wireshark: 122 of 122 real ClientHellos match.** They change one conclusion: the 11.5 MB python.org download was **not made by the browser**. Its fingerprint is the Windows system TLS stack, and it started 2.1 s after the PowerShell fetch, between the two delivery downloads. It is reclassified from "background" to "possibly part of the delivery chain" (Step 5). **Screenshots A–H were taken in Wireshark on the real capture**, and doing so exposed two wrong v2 display filters (Section 4).
 11. **Small fixes:** the DNS timing (now split into resolver delay and connect delay); the SMB count explained; the "/fakeurl.htm is reused" recommendation now cites a source; the Wireshark filters in Section 4 can be pasted as written.
 
 </div>
@@ -125,7 +125,7 @@ So a non-browser Windows client downloaded 11 MB from python.org **2.1 s after t
 
 - **DNS timing (VERIFIED v2.2):** query 18:22:05.893 → the DC's answer 18:22:07.497 (**1.604 s resolver delay**) → first SYN 18:22:07.509, **12 ms after the answer**. v1's "1.6 s" was measured from the query. The 12 ms is the more telling figure: an automated client connecting the instant it has an address.
 - **One TCP connection** (stream 132) runs until the last POST at 20:24:25.096: 2h02m, 256 packets.
-- **Plaintext HTTP**: the first client payload is `POST http://93.152.209.36/fakeurl.htm HTTP/1.1` with `User-Agent: NetSupport Manager/1.3`. There's no ClientHello, no SNI and no certificate.
+- **Plaintext HTTP**: the first client payload is `POST http://93.152.209.36/fakeurl.htm HTTP/1.1` with `User-Agent: NetSupport Manager/1.3`. There's no ClientHello, no SNI and no certificate. **Wireshark corroborates this independently:** its Expert Info raises *"Unencrypted HTTP protocol detected over encrypted port, could indicate a dangerous misconfiguration"* on exactly 127 packets, the 125 POSTs and the 2 replies, and on nothing else in the capture (screenshots B, H).
 - **Non-standard HTTP framing (new in v2.2):** NetSupport's requests end lines with a bare `\n` instead of `\r\n`, and pad the length header (`Content-Length:    84`). No browser or mainstream HTTP library does either, so the framing is a detection signal in its own right. It also broke `portproof`'s first parser (Section 6.4).
 - **125 POSTs**: 1× `CMD=POLL`, then 124× `CMD=ENCD`. After the first second, they come every 60.0–60.3 s (median 60.1 s).
 - **The server answered twice** (`Server: NetSupport Gateway/1.92 (Windows NT)`), then only ACKed for two hours.
@@ -176,18 +176,25 @@ v1's "252-byte body" was wrong: the heartbeat body is **36 bytes** in a 232-byte
 
 v1's evidence files (raw PCAP, tshark protocol hierarchy, HTTP list, Kerberos filter output, NetSupport POST count, scapy scripts and outputs) are in the original working folder. v2 adds `detection/lucky_turkey.rules`, `tool/portproof.py`, `tests/`, `verify_real_pcap.sh` and (v2.1) a CI workflow; the v1 rules are kept under `detection/v1_for_reference/`, including the multi-line form that fails to load.
 
-Screenshots to capture before publishing (still placeholders, none fabricated). The display filters use **live** values so they can be pasted straight into Wireshark:
+**Screenshots (v2.3): taken in Wireshark 4.2.2 on the real capture.** The real Wireshark GUI ran headless (Xvfb), opened the published capture and applied the filters below; the screenshots are cropped but otherwise unedited. Gallery with captions: [`screenshots/`](screenshots/README.md).
 
-| # | What | Wireshark display filter |
-|---|---|---|
-| A | Protocol hierarchy | Statistics → Protocol Hierarchy |
-| B | C2 POST in plain text | `ip.addr == 93.152.209.36 && http.request` |
-| C | Follow TCP stream of the C2 | `tcp.stream == 132` → Follow → TCP Stream |
-| D | Beacon rhythm | Statistics → I/O Graph, filter `ip.dst == 93.152.209.36 && http.request`, interval 10 s |
-| E | PowerShell delivery | `http.user_agent contains "PowerShell" \|\| http.request.uri contains "5555.mp4"` |
-| F | Logged-on user | `kerberos.CNameString contains "edward"` |
-| G | Suspicious DNS | `dns.qry.name in {"dasiiiitt.com" "vericheckusgo.com"}` |
-| H (new) | "443 is not TLS" in one view | `tcp.port == 443 && !tls && tcp.len > 0` (should show only the C2 flow) |
+| # | What it shows | Wireshark display filter | File |
+|---|---|---|---|
+| A | Protocol hierarchy | Statistics → Protocol Hierarchy | [A](screenshots/A-protocol-hierarchy.png) |
+| B | C2 POST in plain text on port 443. **Wireshark's own Expert Info flags it: "Unencrypted HTTP protocol detected over encrypted port"** | `ip.addr == 93.152.209.36 && http.request` | [B](screenshots/B-c2-post-plaintext-on-443.png) |
+| C | Follow TCP Stream of the C2: **"125 client pkt(s), 2 server pkt(s)"** | `tcp.stream eq 132` → Analyze → Follow → TCP Stream | [C](screenshots/C-follow-tcp-stream-c2.png), [C2](screenshots/C2-c2-stream-server-goes-quiet.png) |
+| D | Beacon rhythm: 60.0–60.3 s between check-ins | `ip.dst == 93.152.209.36 && http.request` + a "delta time displayed" column | [D](screenshots/D-beacon-60s-spacing.png) |
+| E | PowerShell delivery and the mp4 fetch | `http.user_agent contains "PowerShell" \|\| http.request.uri contains "5555.mp4"` | [E](screenshots/E-powershell-delivery.png) |
+| F | Logged-on user | `kerberos.CNameString contains "edward"` + a CNameString column | [F](screenshots/F-kerberos-user-edward-winslow.png) |
+| G | Delivery and C2 DNS lookups | `dns.qry.name in {"dasiiiitt.com", "vericheckusgo.com"}` | [G](screenshots/G-dns-delivery-and-c2.png) |
+| H | "443 is not TLS" in one filter: Wireshark's expert flag matches **exactly 127 packets**, the 125 C2 POSTs + 2 gateway replies | `_ws.expert.message contains "Unencrypted HTTP"` | [H](screenshots/H-wireshark-expert-unencrypted-http-on-443.png) |
+
+Two filters from v2 were **wrong**, and running them in Wireshark exposed both:
+
+- **G:** the space-separated set syntax `{"a" "b"}` is rejected by Wireshark 4.2. Set members need commas.
+- **H:** `tcp.port == 443 && !tls && tcp.len > 0` does *not* isolate the C2. In Wireshark's two-pass view it also matches thousands of TLS continuation segments (python.org, Cloudflare) and the keep-alives. The expert-info filter replaces it.
+
+**Protocol counts depend on the pass:** the GUI's Protocol Hierarchy shows 4,095 TLS frames, while the v1 table (tshark single-pass) says 4,321. `tshark -2` (two-pass, like the GUI) also gives 4,095. Reassembled segments are attributed differently; both are correct for their mode.
 
 ## 5. Detection
 
@@ -444,7 +451,7 @@ There are no file hashes, because nothing was extracted, and no JA3/JA4, because
 ## 12. Next steps
 
 1. ~~Run `verify_real_pcap.sh` on the real PCAP~~ **Done in v2.2**: every item closed, and two tool bugs found and fixed.
-2. **Capture screenshots A–H** with the filters in Section 4.
+2. ~~Capture screenshots A–H~~ **Done in v2.3**, in Wireshark 4.2.2 on the real capture (Section 4).
 3. ~~Publish as a repository with CI~~ **Done in v2.1:** git repository, GitHub Actions workflow (fixtures → Suricata exact-count check → 23 regression checks → beacon simulation). Push it to GitHub to make it public.
 4. ~~Jitter-tolerant scoring; Zeek-log input~~ **Done in v2.1.** ~~JA4~~ **Done in v2.3.** Still open: measuring false positives on a week of real traffic (for example a home-lab Security Onion sensor).
 5. **Correlate with the endpoint:** with Sysmon, the delivery is visible as `powershell.exe` making a network connection (Event ID 3) seconds before an unknown process beacons out. That is the host half of the same story.

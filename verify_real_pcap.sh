@@ -58,4 +58,7 @@ EOF
 echo "== 6. portproof (IOC-free triage)"
 python3 -I "$HERE/tool/portproof.py" "$PCAP" --json "$OUT/portproof.json" --md "$OUT/portproof.md" | sed -n '1,25p'
 
+echo "== 7. Wireshark expert: unencrypted HTTP on an encrypted port (expect 127 packets, all to/from $C2)"
+tshark -2 -r "$PCAP" -Y '_ws.expert.message contains "Unencrypted HTTP"' -T fields -e ip.src -e ip.dst 2>/dev/null | sort | uniq -c
+
 echo "Done. Everything is in $OUT"

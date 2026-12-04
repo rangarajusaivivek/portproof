@@ -7,12 +7,17 @@
 
 The source is the public malware-traffic-analysis.net exercise of 2026-11-10, "The Lucky Turkey". Every number in this repository was measured on that capture, and all five published exercise answers match. The detections were **executed** against the real traffic, not just written.
 
+![The C2 check-in in Wireshark: plain HTTP on port 443, flagged by Wireshark's expert system](reports/screenshots/B-c2-post-plaintext-on-443.png)
+
+*Wireshark 4.2.2 on the real capture: the RAT's check-in in plain text on port 443, flagged by Wireshark's own Expert Info.*
+
 ## What is here
 
 | | |
 |---|---|
 | 📄 [Incident report](reports/incident-report.md) | The incident told for decision-makers: what happened, impact, response plan, recommendations, IOCs (NIST SP 800-61r3 structure) |
 | 🔬 [Technical analysis](reports/pcap-analysis.md) ([PDF](reports/pcap-analysis.pdf)) | Packet-level investigation: infected host and user, delivery, C2, timeline, MITRE mapping, cross-check against the answer key, and every correction made along the way |
+| 🖼️ [Screenshots](reports/screenshots/README.md) | 9 Wireshark 4.2.2 screenshots of the real capture, including Wireshark's own *"Unencrypted HTTP protocol detected over encrypted port"* flag |
 | 🛡️ [`detection/lucky_turkey.rules`](detection/lucky_turkey.rules) | 7 Suricata 7 rules: 4 for this campaign, 3 behavioural (plain HTTP on 443, PowerShell User-Agent, NetSupport command body) |
 | 🧰 [`tool/portproof.py`](tool/portproof.py) | IOC-free triage of a **PCAP or a folder of Zeek logs**: port/protocol mismatch, fixed and jittered beaconing, scripted User-Agents, non-standard HTTP framing, and **JA4 TLS client fingerprints** (bulk downloads by a non-browser client) |
 | ✅ [`tests/`](tests/) | Synthetic fixtures with decoys, exact-count Suricata check, 27 regression checks (+5 on the real capture, including JA4 agreement with Wireshark), beacon-scoring Monte Carlo |
