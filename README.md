@@ -1,49 +1,88 @@
-# Lucky Turkey — NetSupport RAT PCAP analysis and IOC-free detections
+# portproof
 
-Analysis of the malware-traffic-analysis.net 2026-11-10 exercise ("The Lucky Turkey"): a Windows host infected with
-NetSupport RAT whose C2 ran **plaintext HTTP on port 443**, beaconing every 60 s after a PowerShell-based delivery.
-The repository turns that analysis into detections that are **executed in CI**, not just written down.
+**A port is not a protocol.** `portproof` is a case study and a toolkit built from one real infection: a Windows host taken over by **NetSupport RAT**, whose command channel ran **plain, unencrypted HTTP on port 443** and checked in every 60 seconds for two hours. Any detection that trusted "443 = TLS" would have walked straight past it.
 
-| Path | What it is |
+[![detections](https://github.com/rangarajusaivivek/portproof/actions/workflows/ci.yml/badge.svg)](https://github.com/rangarajusaivivek/portproof/actions/workflows/ci.yml)
+![license](https://img.shields.io/badge/license-MIT-blue)
+
+The source is the public malware-traffic-analysis.net exercise of 2026-11-10, "The Lucky Turkey". Every number in this repository was measured on that capture, and all five published exercise answers match. The detections were **executed** against the real traffic, not just written.
+
+## What is here
+
+| | |
 |---|---|
-| `report/report_v2.md` | The full analysis; `report/build.py` renders the PDF |
-| `detection/lucky_turkey.rules` | 7 Suricata 7 rules: 4 campaign-specific, 3 behavioural (HTTP-on-443, PowerShell UA, NetSupport command body) |
-| `tool/portproof.py` | IOC-free triage of a PCAP **or a directory of Zeek logs**: port/protocol mismatch, metronome *and* jittered beaconing, scripted User-Agents |
-| `tests/make_fixture.py` | Builds a **synthetic** PCAP with the same traffic shape plus decoys (test fixture, not evidence) |
-| `tests/make_zeek_fixture.py` | Derives Zeek-schema logs from the fixture with tshark (not produced by Zeek itself) |
-| `tests/check_suricata.py` | Asserts exact alert counts per rule and server; fails if a rule stops loading or fires on a decoy |
-| `tests/test_portproof.py` | 23 regression checks across PCAP mode, Zeek mode and beacon scoring, plus 3 on the real capture when `REAL_PCAP` is set |
-| `tests/beacon_sim.py` | Monte Carlo detection / false-positive table for the beacon scoring |
-| `verify_real_pcap.sh` | Re-measures every number the report marks OPEN on the real capture |
+| 📄 [Incident report](reports/incident-report.md) | The incident told for decision-makers: what happened, impact, response plan, recommendations, IOCs (NIST SP 800-61r3 structure) |
+| 🔬 [Technical analysis](reports/pcap-analysis.md) ([PDF](reports/pcap-analysis.pdf)) | Packet-level investigation: infected host and user, delivery, C2, timeline, MITRE mapping, cross-check against the answer key, and every correction made along the way |
+| 🛡️ [`detection/lucky_turkey.rules`](detection/lucky_turkey.rules) | 7 Suricata 7 rules: 4 for this campaign, 3 behavioural (plain HTTP on 443, PowerShell User-Agent, NetSupport command body) |
+| 🧰 [`tool/portproof.py`](tool/portproof.py) | IOC-free triage of a **PCAP or a folder of Zeek logs**: port/protocol mismatch, fixed and jittered beaconing, scripted User-Agents, non-standard HTTP framing |
+| ✅ [`tests/`](tests/) | Synthetic fixtures with decoys, exact-count Suricata check, 23 regression checks (+3 on the real capture), beacon-scoring Monte Carlo |
+| 🧾 [`evidence/real_capture/`](evidence/real_capture/) | Output from the real capture: Suricata alerts, per-request C2 sizes, `portproof` triage |
+| 🔁 [`verify_real_pcap.sh`](verify_real_pcap.sh) | Re-measures the report's numbers on the real capture in one command |
+
+## Results on the real capture
+
+**Suricata:** all 7 rules fired only on attacker traffic, and on none of the ~30,000 legitimate packets (Active Directory, Windows Update, telemetry, an 11.5 MB python.org download).
+
+| Rule | Detects | Alerts |
+|---|---|---:|
+| 1000001 | NetSupport check-in: POST `/fakeurl.htm`, NetSupport User-Agent | 125 |
+| 1000002 / 1000004 | DNS lookup of the C2 / delivery domain | 1 / 1 |
+| 1000003 | NetSupport Gateway server header | 2 |
+| 1000010 | **Any plain HTTP on port 443** | 3 (rate-limited) |
+| 1000011 | **PowerShell User-Agent to the internet** | 1 |
+| 1000012 | **NetSupport command format in the body** | 125 |
+
+**portproof:** flags exactly two servers, the C2 and the delivery host, out of 231 TCP flows. It raises no false positives.
+
+```
+| Score | Server          | Signals                                                                  |
+|   145 | 93.152.209[.]36 | HTTP-on-443 · 60.1 s metronome (CV 0.001) · NetSupport UA · bare-LF HTTP · bare-IP Host |
+|    55 | 96.62.224[.]200 | PowerShell UA · bare "Mozilla/5.0" UA · bare-IP Host                     |
+```
+
+Its first run on the real capture failed in two ways that the synthetic fixture had hidden. Windows TCP keep-alives were counted as beacons, and NetSupport's bare-LF HTTP framing went unparsed. Both are fixed, and both are now decoys in the fixture so they can't come back.
 
 ## Quick start
 
-    sudo apt-get install tshark suricata && pip install scapy
-    python3 -I tests/make_fixture.py tests/synthetic.pcap
-    python3 -I tests/make_zeek_fixture.py tests/synthetic.pcap tests/zeek_fixture
-    python3 -I tests/check_suricata.py && python3 -I tests/test_portproof.py
+```bash
+sudo apt-get install tshark suricata && pip install scapy
 
-    # triage any capture, or a folder of Zeek logs (e.g. from Security Onion)
-    python3 -I tool/portproof.py capture.pcap --md triage.md --allow allow.txt
-    python3 -I tool/portproof.py /nsm/zeek/logs/2026-11-10/ --json triage.json
+# build the synthetic fixtures and run every check (what CI runs)
+python3 -I tests/make_fixture.py tests/synthetic.pcap
+python3 -I tests/make_zeek_fixture.py tests/synthetic.pcap tests/zeek_fixture
+python3 -I tests/check_suricata.py && python3 -I tests/test_portproof.py && python3 -I tests/beacon_sim.py
 
-## Beacon scoring, measured (tests/beacon_sim.py, 1,000 simulated two-hour hosts per row)
+# triage any capture, or a folder of Zeek logs (e.g. Security Onion)
+python3 -I tool/portproof.py capture.pcap --md triage.md --allow allow.txt
+python3 -I tool/portproof.py /nsm/zeek/logs/2026-11-10/ --json triage.json
+
+# re-check the report against the real exercise capture (download it from the exercise page)
+./verify_real_pcap.sh 2026-11-10-traffic-analysis-exercise.pcap
+REAL_PCAP=2026-11-10-traffic-analysis-exercise.pcap python3 -I tests/test_portproof.py
+```
+
+## Beacon scoring, measured
+
+`tests/beacon_sim.py` runs 1,000 simulated two-hour hosts per row:
 
 | Timing | Flagged |
 |---|---:|
-| 60 s beacon, +/-0 to 30 % jitter | 100 % |
-| 60 s beacon, +/-35 % | ~95 % |
-| 60 s beacon, +/-40 % / +/-50 % | ~20 % / ~0 % |
-| 60 s +/-30 % with 10 % missed check-ins | ~99.8 % |
+| 60 s beacon, ±0 to ±30 % jitter | 100 % |
+| 60 s beacon, ±35 % jitter | ~95 % |
+| 60 s beacon, ±40 % / ±50 % jitter | ~20 % / ~0 % |
+| 60 s ±30 % with 10 % of check-ins missed | ~99.8 % |
 | Poisson, bursty telemetry, lognormal browsing, gamma(k=4) | 0 % |
 
-These are timing models, not production traffic: real-network false-positive rates still need measuring.
+These are timing models, not production traffic. False-positive rates on a real network still need measuring.
 
-## On the real capture (v2.2)
+## Limits
 
-SHA-256 matches the published sample. All 7 Suricata rules fire exactly as on the fixture (125 / 1 / 2 / 1 / 3 / 1 / 125) and on nothing else. `portproof` flags exactly two of 231 flows' servers, the C2 and the delivery host, after two fixes the real traffic forced: TCP keep-alive probes are no longer counted as beacon messages, and NetSupport's bare-LF HTTP framing is parsed (and now flagged).
+`portproof` can't see inside TLS. A RAT using real TLS with heavy jitter (over ±40 %) evades the mismatch and beacon checks; TLS client fingerprints (JA4) and host telemetry are the next layers. Zeek mode can't time a beacon that rides one long-lived TLS connection, because `conn.log` has a single row for it; PCAP mode can.
 
 ## Safety
 
-No live malware is included or needed. The real capture is not in this repo (download it from the exercise page;
-password scheme `infected_YYYYMMDD`). Indicators in prose are defanged; rules contain the literal strings they match.
+No live malware is included or needed. The capture isn't committed; download it from the [exercise page](https://malware-traffic-analysis.net/2026/11/10/index.html) (password scheme `infected_YYYYMMDD`). Indicators in prose are defanged; rules contain the literal strings they must match.
+
+## License
+
+[MIT](LICENSE) © 2026 Rangaraju Sai Vivek

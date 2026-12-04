@@ -1,5 +1,5 @@
 import markdown, weasyprint, sys
-md=open('report_v2.md').read()
+md=open('pcap-analysis.md').read()
 html=markdown.markdown(md, extensions=['tables','fenced_code','md_in_html'])
 css="""
 @page { size: Letter; margin: 0.75in 0.7in; @bottom-center { content: "Lucky Turkey PCAP analysis v2.2 — page " counter(page) " of " counter(pages); font-size: 8pt; color:#666; } }
@@ -21,4 +21,4 @@ ul, ol { padding-left: 16pt } li { margin-bottom: 2.5pt }
 a { color:#13315c; text-decoration:none }
 """
 doc=f"<html><head><meta charset='utf-8'><title>Lucky Turkey PCAP analysis v2.2</title><style>{css}</style></head><body>{html}</body></html>"
-weasyprint.HTML(string=doc, base_url='.').write_pdf(sys.argv[1] if len(sys.argv) > 1 else 'report_v2.pdf')
+weasyprint.HTML(string=doc, base_url='.').write_pdf(sys.argv[1] if len(sys.argv) > 1 else 'pcap-analysis.pdf')
