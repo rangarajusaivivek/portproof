@@ -8,6 +8,7 @@
 |---:|---|---|
 | 145 | 93.152.209[.]36 | dasiiiitt[.]com |
 | 55 | 96.62.224[.]200 | vericheckusgo[.]com |
+| 10 | 167.82.48[.]223 | www.python[.]org |
 
 ## Findings
 
@@ -42,3 +43,7 @@ User-Agent identifies bare 'Mozilla/5.0' (no browser tokens); a browser never se
 **8. bare_ip_http_host** (low, T1105): 10.11.10.147 -> 96.62.224[.]200:80 (vericheckusgo[.]com)  
 HTTP Host header is a bare IP address (no domain name).  
 `{"request": "GET /5555.mp4", "user_agent": "Mozilla/5.0", "first_seen": "2026-11-10 18:21:59.047Z"}`
+
+**9. non_browser_tls_download** (medium, T1105): 10.11.10.147 -> 167.82.48[.]223:443 (www.python[.]org)  
+11.1 MB downloaded over TLS by a client whose fingerprint (t12d180700_4b22cbed5bed_2dae41c691ec) is not this host's browser (t13d1516h2_8daaf6152771_*), e.g. the Windows TLS stack, a script or an updater. It starts 2.1 s after a scripted HTTP request (User-Agent: Mozilla/5.0 (Windows NT; Windows NT 10.0; en-US) WindowsPowe) from the same client.  
+`{"ja4": "t12d180700_4b22cbed5bed_2dae41c691ec", "browser_ja4_prefix": "t13d1516h2_8daaf6152771", "bytes_down": 11086343, "near_scripted_request": true, "first_seen": "2026-11-10 18:21:52.069Z"}`

@@ -1,0 +1,93 @@
+== 0. Sample identity (expect b52bd2a4...b61533)
+b52bd2a4ec9d747266206e10df01283197cc3e8ace8af20f1c1e5fb8f0b61533  2026-11-10-traffic-analysis-exercise.pcap
+== 1. C2 request sizes: TCP payload vs Content-Length vs body (settles 252 vs ~280 vs 36,172)
+POSTs: 125
+  frame.len: most common [('286', 122), ('272', 1), ('500', 1)]  sum=35,998
+  tcp.len (HTTP header+body): most common [('232', 122), ('218', 1), ('446', 1)]  sum=29,248
+  Content-Length (body only): most common [('36', 122), ('22', 1), ('250', 1)]  sum=4,748
+================================================================================
+TCP Conversations
+Filter:<No Filter>
+                                                           |       <-      | |       ->      | |     Total     |    Relative    |   Duration   |
+                                                           | Frames  Bytes | | Frames  Bytes | | Frames  Bytes |      Start     |              |
+10.11.10.147:51485         <-> 167.82.48.223:443             7904 11 MB         793 43 kB        8697 11 MB       119.378252000         6.5117
+10.11.10.147:51486         <-> 96.62.224.200:80              4323 6279 kB       448 24 kB        4771 6303 kB     126.190882000         2.1145
+10.11.10.147:56157         <-> 104.21.68.221:443             4164 6067 kB       406 24 kB        4570 6091 kB      52.604298000       401.4566
+10.11.10.147:51174         <-> 172.217.72.94:443              710 956 kB        141 31 kB         851 988 kB       40.997492000       241.1043
+10.11.10.147:49189         <-> 142.251.154.119:443            596 676 kB        208 80 kB         804 757 kB       38.286937000       252.8898
+10.11.10.147:49200         <-> 172.253.135.94:443             411 539 kB        104 9163 bytes     515 549 kB       51.877493000       270.4345
+10.11.10.147:56199         <-> 199.232.214.172:80             401 573 kB         54 3278 bytes     455 576 kB      623.800055000         9.8114
+== 2. SMB counts (settles 948 vs 549)
+  smb2                             549
+  smb || smb2                      771
+  tcp.port==445                    948
+  tcp.port==445 && tcp.len>0       718
+  ntlmssp                          0
+== 3. DNS -> first SYN gap for the C2 (report says 1.6 s)
+  gap = 0.012 s
+== 4. Beacon interval distribution (POST to POST)
+  steady gaps n=122 median=60.14s min=60.01 max=60.30 cv=0.0011
+== 5. Suricata rules (expect: 1000001=125, 1000003=2, 1000002/1000004 >=1, 1000010 >=1, 1000011 >=1, 1000012=125)
+[766 - Suricata-Main] 2026-12-04 14:27:36 Info: detect: 1 rule files processed. 7 rules successfully loaded, 0 rules failed, 0
+  sid 1000001: 125 alerts  servers=['93.152.209.36']
+  sid 1000002: 1 alerts  servers=['10.11.10.10']
+  sid 1000003: 2 alerts  servers=['93.152.209.36']
+  sid 1000004: 1 alerts  servers=['10.11.10.10']
+  sid 1000010: 3 alerts  servers=['93.152.209.36']
+  sid 1000011: 1 alerts  servers=['96.62.224.200']
+  sid 1000012: 125 alerts  servers=['93.152.209.36']
+== 6. portproof (IOC-free triage)
+# portproof triage: `2026-11-10-traffic-analysis-exercise.pcap`
+
+30,182 packets, 231 TCP flows, 139 HTTP requests, 2026-11-10 18:19:52.691Z to 2026-11-10 20:24:53.906Z.
+
+## Servers ranked by combined signal
+
+| Score | Server | Names (DNS / SNI / Host) |
+|---:|---|---|
+| 145 | 93.152.209[.]36 | dasiiiitt[.]com |
+| 55 | 96.62.224[.]200 | vericheckusgo[.]com |
+| 10 | 167.82.48[.]223 | www.python[.]org |
+
+## Findings
+
+**1. port_protocol_mismatch** (high, T1571): 10.11.10.147 -> 93.152.209[.]36:443 (dasiiiitt[.]com)  
+Port 443 implies TLS, but the traffic on it is HTTP. Rules keyed on the port ('443 = TLS') will not inspect this correctly.  
+`{"observed": "HTTP", "expected": "TLS", "first_seen": "2026-11-10 18:22:07.509Z", "last_seen": "2026-11-10 20:24:25.096Z"}`
+
+**2. beaconing** (high, T1071): 10.11.10.147 -> 93.152.209[.]36:443 (dasiiiitt[.]com)  
+123 client messages, every 60.1s +/- 0.08s (CV 0.001). Humans do not browse like this. 122/123 messages are exactly 232 bytes.  
+`{"protocol": "HTTP", "connections": 1, "messages": 123, "beacon_mode": "metronome", "interval_mean_s": 60.14, "interval_median_s": 60.14, "interval_min_s": 60.01, "interval_max_s": 60.64, "jitter_cv": 0.0014, "on_beat_share": 1.0, "repeated_size_bytes": 232, "repeated_size_share": 0.992, "bytes_up": 29248, "bytes_down": 534, "first_seen": "2026-11-10 18:22:07.728Z", "last_seen": "2026-11-10 20:24:25.096Z"}`
+
+**3. scripted_http_client** (high, T1219): 10.11.10.147 -> 93.152.209[.]36:443 (dasiiiitt[.]com)  
+User-Agent identifies NetSupport client; a browser never sends this.  
+`{"request": "POST http://93.152.209.36/fakeurl.htm", "user_agent": "NetSupport Manager/1.3", "first_seen": "2026-11-10 18:22:07.728Z"}`
+== 7. Wireshark expert: unencrypted HTTP on an encrypted port (expect 127 packets, all to/from 93.152.209.36)
+    125 10.11.10.147	93.152.209.36
+      2 93.152.209.36	10.11.10.147
+== 8. Scope checks behind the incident report (also saved to verify_out/scope_checks.txt)
+C2 channel opens at relative time 134.818202000 s (first SYN to 93.152.209.36)
+-- Upload to the C2 (incident report: 'about 29 KB'; PCAP report: 36,172 B)
+  frame bytes, all client->C2 packets:   36172 B in 128 packets
+  TCP payload (HTTP requests):          29248 B in 125 segments
+  HTTP request bodies (Content-Length):  4748 B in 125 requests
+-- Largest uploads from the host (frame bytes), with SNI
+  98781 B  20.184.175.3  v10.events.data.microsoft.com
+  80613 B  142.251.154.119  www.google.com
+  54573 B  134.33.185.105  fe2cr.update.microsoft.com
+  43292 B  167.82.48.223  www.python.org
+  39828 B  150.171.30.11  edge.microsoft.com
+  36172 B  93.152.209.36  (no TLS SNI)
+-- Internal machines seen as IP source
+     1361 10.11.10.10
+     6445 10.11.10.147
+-- LDAP searchRequests from the host, before / after the C2 start
+  before: 22  after: 17
+-- DRSUAPI calls from the host by opnum (0 DsBind, 1 DsUnbind, 3 DsGetNCChanges = DCSync, 12 DsCrackNames, 13 DsWriteAccountSpn, 30 DsReadNgcKey)
+  opnum 0: before 10, after 13
+  opnum 12: before 10, after 16
+  opnum 13: before 2, after 0
+  opnum 1: before 10, after 13
+  opnum 30: before 1, after 0
+  DsGetNCChanges (opnum 3) anywhere in the capture: 0
+Done. Everything is in verify_out

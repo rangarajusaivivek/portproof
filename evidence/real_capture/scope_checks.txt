@@ -1,0 +1,24 @@
+C2 channel opens at relative time 134.818202000 s (first SYN to 93.152.209.36)
+-- Upload to the C2 (incident report: 'about 29 KB'; PCAP report: 36,172 B)
+  frame bytes, all client->C2 packets:   36172 B in 128 packets
+  TCP payload (HTTP requests):          29248 B in 125 segments
+  HTTP request bodies (Content-Length):  4748 B in 125 requests
+-- Largest uploads from the host (frame bytes), with SNI
+  98781 B  20.184.175.3  v10.events.data.microsoft.com
+  80613 B  142.251.154.119  www.google.com
+  54573 B  134.33.185.105  fe2cr.update.microsoft.com
+  43292 B  167.82.48.223  www.python.org
+  39828 B  150.171.30.11  edge.microsoft.com
+  36172 B  93.152.209.36  (no TLS SNI)
+-- Internal machines seen as IP source
+     1361 10.11.10.10
+     6445 10.11.10.147
+-- LDAP searchRequests from the host, before / after the C2 start
+  before: 22  after: 17
+-- DRSUAPI calls from the host by opnum (0 DsBind, 1 DsUnbind, 3 DsGetNCChanges = DCSync, 12 DsCrackNames, 13 DsWriteAccountSpn, 30 DsReadNgcKey)
+  opnum 0: before 10, after 13
+  opnum 12: before 10, after 16
+  opnum 13: before 2, after 0
+  opnum 1: before 10, after 13
+  opnum 30: before 1, after 0
+  DsGetNCChanges (opnum 3) anywhere in the capture: 0

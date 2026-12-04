@@ -8,6 +8,1043 @@
     "tcp_flows": 231,
     "http_requests": 139
   },
+  "tls_clients": [
+    {
+      "client": "10.11.10.147",
+      "sport": 49703,
+      "server": "52.123.250.38",
+      "dport": 443,
+      "sni": "ecs.office.com",
+      "ja4": "t13d201200_2b729b4bf6f3_e24568c0d440",
+      "first_seen": "2026-11-10 18:19:58.020Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 49713,
+      "server": "74.151.238.128",
+      "dport": 443,
+      "sni": "mobile.events.data.microsoft.com",
+      "ja4": "t13d201200_2b729b4bf6f3_e24568c0d440",
+      "first_seen": "2026-11-10 18:20:06.949Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 49714,
+      "server": "74.151.238.128",
+      "dport": 443,
+      "sni": "mobile.events.data.microsoft.com",
+      "ja4": "t13d201200_2b729b4bf6f3_e24568c0d440",
+      "first_seen": "2026-11-10 18:20:06.952Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 49725,
+      "server": "4.150.223.101",
+      "dport": 443,
+      "sni": "v20.events.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 18:20:16.114Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 49726,
+      "server": "104.208.203.88",
+      "dport": 443,
+      "sni": "client.wns.windows.com",
+      "ja4": "t12d180700_4b22cbed5bed_2dae41c691ec",
+      "first_seen": "2026-11-10 18:20:16.137Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 49727,
+      "server": "74.151.238.128",
+      "dport": 443,
+      "sni": "mobile.events.data.microsoft.com",
+      "ja4": "t13d201100_2b729b4bf6f3_36bf25f296df",
+      "first_seen": "2026-11-10 18:20:23.746Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 49728,
+      "server": "40.126.29.14",
+      "dport": 443,
+      "sni": "login.live.com",
+      "ja4": "t13d2013h2_2b729b4bf6f3_e24568c0d440",
+      "first_seen": "2026-11-10 18:20:25.160Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 65206,
+      "server": "52.123.250.17",
+      "dport": 443,
+      "sni": "config.edge.skype.com",
+      "ja4": "t13d1516h2_8daaf6152771_3b583109fb37",
+      "first_seen": "2026-11-10 18:20:26.020Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 65207,
+      "server": "52.110.6.7",
+      "dport": 443,
+      "sni": "odc.officeapps.live.com",
+      "ja4": "t13d201100_2b729b4bf6f3_36bf25f296df",
+      "first_seen": "2026-11-10 18:20:26.803Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 65208,
+      "server": "52.110.6.7",
+      "dport": 443,
+      "sni": "odc.officeapps.live.com",
+      "ja4": "t13d201100_2b729b4bf6f3_36bf25f296df",
+      "first_seen": "2026-11-10 18:20:26.826Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 50345,
+      "server": "150.171.30.11",
+      "dport": 443,
+      "sni": "edge.microsoft.com",
+      "ja4": "t13d1516h2_8daaf6152771_2026f92d30c9",
+      "first_seen": "2026-11-10 18:20:26.979Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 55220,
+      "server": "150.171.30.11",
+      "dport": 443,
+      "sni": "edge.microsoft.com",
+      "ja4": "t13d1516h2_8daaf6152771_69a65ccb152b",
+      "first_seen": "2026-11-10 18:20:27.107Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 60680,
+      "server": "150.171.30.11",
+      "dport": 443,
+      "sni": "edge.microsoft.com",
+      "ja4": "t13d1516h2_8daaf6152771_2f874e5dbbd9",
+      "first_seen": "2026-11-10 18:20:29.120Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 50779,
+      "server": "23.219.89.30",
+      "dport": 443,
+      "sni": "www.bing.com",
+      "ja4": "t13d1516h2_8daaf6152771_2f874e5dbbd9",
+      "first_seen": "2026-11-10 18:20:29.120Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 49189,
+      "server": "142.251.154.119",
+      "dport": 443,
+      "sni": "www.google.com",
+      "ja4": "t13d1516h2_8daaf6152771_a12e6946bbe1",
+      "first_seen": "2026-11-10 18:20:30.978Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 57088,
+      "server": "172.253.135.157",
+      "dport": 443,
+      "sni": "www.googleadservices.com",
+      "ja4": "t13d1516h2_8daaf6152771_b79b8b93dec7",
+      "first_seen": "2026-11-10 18:20:32.016Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 53574,
+      "server": "142.250.114.141",
+      "dport": 443,
+      "sni": "csp.withgoogle.com",
+      "ja4": "t13d1516h2_8daaf6152771_2026f92d30c9",
+      "first_seen": "2026-11-10 18:20:32.038Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 50036,
+      "server": "142.250.115.97",
+      "dport": 443,
+      "sni": "www.googletagmanager.com",
+      "ja4": "t13d1516h2_8daaf6152771_c3e7bf4ff4fb",
+      "first_seen": "2026-11-10 18:20:32.107Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 62870,
+      "server": "142.251.116.95",
+      "dport": 443,
+      "sni": "ogads-pa.clients6.google.com",
+      "ja4": "t13d1516h2_8daaf6152771_0487ca17a1a4",
+      "first_seen": "2026-11-10 18:20:32.252Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 57901,
+      "server": "142.251.116.95",
+      "dport": 443,
+      "sni": "ogads-pa.clients6.google.com",
+      "ja4": "t13d1516h2_8daaf6152771_7876f607db57",
+      "first_seen": "2026-11-10 18:20:32.453Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 58635,
+      "server": "142.250.114.84",
+      "dport": 443,
+      "sni": "accounts.google.com",
+      "ja4": "t13d1516h2_8daaf6152771_69a65ccb152b",
+      "first_seen": "2026-11-10 18:20:32.724Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 51888,
+      "server": "173.194.208.156",
+      "dport": 443,
+      "sni": "ep1.adtrafficquality.google",
+      "ja4": "t13d1516h2_8daaf6152771_7876f607db57",
+      "first_seen": "2026-11-10 18:20:32.870Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 63573,
+      "server": "142.251.150.7",
+      "dport": 443,
+      "sni": "play.google.com",
+      "ja4": "t13d1516h2_8daaf6152771_12517a9a6ccc",
+      "first_seen": "2026-11-10 18:20:33.192Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 53145,
+      "server": "172.253.156.138",
+      "dport": 443,
+      "sni": "encrypted-tbn0.gstatic.com",
+      "ja4": "t13d1516h2_8daaf6152771_91ce50358de4",
+      "first_seen": "2026-11-10 18:20:33.337Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 65330,
+      "server": "142.251.150.7",
+      "dport": 443,
+      "sni": "play.google.com",
+      "ja4": "t13d1516h2_8daaf6152771_2026f92d30c9",
+      "first_seen": "2026-11-10 18:20:33.449Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 51174,
+      "server": "172.217.72.94",
+      "dport": 443,
+      "sni": "www.gstatic.com",
+      "ja4": "t13d1516h2_8daaf6152771_58d67bf3274d",
+      "first_seen": "2026-11-10 18:20:33.688Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 51827,
+      "server": "142.250.115.132",
+      "dport": 443,
+      "sni": "ep2.adtrafficquality.google",
+      "ja4": "t13d1516h2_8daaf6152771_2f874e5dbbd9",
+      "first_seen": "2026-11-10 18:20:33.823Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 61376,
+      "server": "173.194.208.156",
+      "dport": 443,
+      "sni": "ep1.adtrafficquality.google",
+      "ja4": "t13d1516h2_8daaf6152771_c3e7bf4ff4fb",
+      "first_seen": "2026-11-10 18:20:35.277Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 62092,
+      "server": "142.250.114.113",
+      "dport": 443,
+      "sni": "ogs.google.com",
+      "ja4": "t13d1516h2_8daaf6152771_c3e7bf4ff4fb",
+      "first_seen": "2026-11-10 18:20:36.189Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 61899,
+      "server": "66.223.49.89",
+      "dport": 443,
+      "sni": "crownherliving.com",
+      "ja4": "t13d1516h2_8daaf6152771_27c4a575235d",
+      "first_seen": "2026-11-10 18:20:43.130Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 59081,
+      "server": "66.223.49.89",
+      "dport": 443,
+      "sni": "crownherliving.com",
+      "ja4": "t13d1516h2_8daaf6152771_cca3cc876f32",
+      "first_seen": "2026-11-10 18:20:43.676Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 63170,
+      "server": "66.223.49.89",
+      "dport": 443,
+      "sni": "crownherliving.com",
+      "ja4": "t13d1516h2_8daaf6152771_bab21b4130d5",
+      "first_seen": "2026-11-10 18:20:43.677Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 65365,
+      "server": "66.223.49.89",
+      "dport": 443,
+      "sni": "crownherliving.com",
+      "ja4": "t13d1516h2_8daaf6152771_2f874e5dbbd9",
+      "first_seen": "2026-11-10 18:20:43.677Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 55287,
+      "server": "66.223.49.89",
+      "dport": 443,
+      "sni": "crownherliving.com",
+      "ja4": "t13d1516h2_8daaf6152771_91ce50358de4",
+      "first_seen": "2026-11-10 18:20:43.677Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 57290,
+      "server": "66.223.49.89",
+      "dport": 443,
+      "sni": "crownherliving.com",
+      "ja4": "t13d1516h2_8daaf6152771_aae63e31d3a4",
+      "first_seen": "2026-11-10 18:20:43.697Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 49207,
+      "server": "3.5.129.54",
+      "dport": 443,
+      "sni": "bronkbuilder-website-assets.s3.us-east-2.amazonaws.com",
+      "ja4": "t13d1516h2_8daaf6152771_7876f607db57",
+      "first_seen": "2026-11-10 18:20:43.763Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 54388,
+      "server": "3.5.129.54",
+      "dport": 443,
+      "sni": "bronkbuilder-website-assets.s3.us-east-2.amazonaws.com",
+      "ja4": "t13d1516h2_8daaf6152771_0487ca17a1a4",
+      "first_seen": "2026-11-10 18:20:43.763Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 55472,
+      "server": "104.21.42.198",
+      "dport": 443,
+      "sni": "cloudflare-ech.com",
+      "ja4": "t13d1516h2_8daaf6152771_bab21b4130d5",
+      "first_seen": "2026-11-10 18:20:43.774Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 61448,
+      "server": "172.67.217.8",
+      "dport": 443,
+      "sni": "adsmanagertgo.click",
+      "ja4": "t13d1516h2_8daaf6152771_aae63e31d3a4",
+      "first_seen": "2026-11-10 18:20:44.225Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 65024,
+      "server": "104.21.68.221",
+      "dport": 443,
+      "sni": "cloudflare-ech.com",
+      "ja4": "t13d1516h2_8daaf6152771_3b583109fb37",
+      "first_seen": "2026-11-10 18:20:44.550Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 63230,
+      "server": "104.21.68.221",
+      "dport": 443,
+      "sni": "cloudflare-ech.com",
+      "ja4": "t13d1516h2_8daaf6152771_0487ca17a1a4",
+      "first_seen": "2026-11-10 18:20:44.550Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 52152,
+      "server": "172.253.135.94",
+      "dport": 443,
+      "sni": "fonts.gstatic.com",
+      "ja4": "t13d1516h2_8daaf6152771_bab21b4130d5",
+      "first_seen": "2026-11-10 18:20:44.566Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56746,
+      "server": "172.253.135.94",
+      "dport": 443,
+      "sni": "fonts.gstatic.com",
+      "ja4": "t13d1516h2_8daaf6152771_a12e6946bbe1",
+      "first_seen": "2026-11-10 18:20:44.567Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 55885,
+      "server": "172.253.135.94",
+      "dport": 443,
+      "sni": "fonts.gstatic.com",
+      "ja4": "t13d1516h2_8daaf6152771_3b583109fb37",
+      "first_seen": "2026-11-10 18:20:44.567Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 58539,
+      "server": "172.253.135.94",
+      "dport": 443,
+      "sni": "fonts.gstatic.com",
+      "ja4": "t13d1516h2_8daaf6152771_0487ca17a1a4",
+      "first_seen": "2026-11-10 18:20:44.568Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 49200,
+      "server": "172.253.135.94",
+      "dport": 443,
+      "sni": "fonts.gstatic.com",
+      "ja4": "t13d1516h2_8daaf6152771_0487ca17a1a4",
+      "first_seen": "2026-11-10 18:20:44.568Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 51120,
+      "server": "150.171.29.11",
+      "dport": 443,
+      "sni": "edge.microsoft.com",
+      "ja4": "t13d1516h2_8daaf6152771_bab21b4130d5",
+      "first_seen": "2026-11-10 18:20:44.728Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 52826,
+      "server": "150.171.30.11",
+      "dport": 443,
+      "sni": "edge.microsoft.com",
+      "ja4": "t13d1516h2_8daaf6152771_69a65ccb152b",
+      "first_seen": "2026-11-10 18:20:45.085Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56157,
+      "server": "104.21.68.221",
+      "dport": 443,
+      "sni": "cloudflare-ech.com",
+      "ja4": "t13d1516h2_8daaf6152771_7876f607db57",
+      "first_seen": "2026-11-10 18:20:45.295Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 65169,
+      "server": "192.178.220.95",
+      "dport": 443,
+      "sni": "fonts.googleapis.com",
+      "ja4": "t13d1516h2_8daaf6152771_aae63e31d3a4",
+      "first_seen": "2026-11-10 18:20:56.740Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 61793,
+      "server": "142.251.151.119",
+      "dport": 443,
+      "sni": "www.google.com",
+      "ja4": "t13d1516h2_8daaf6152771_3b583109fb37",
+      "first_seen": "2026-11-10 18:20:57.091Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56970,
+      "server": "142.251.116.105",
+      "dport": 443,
+      "sni": "t3.gstatic.com",
+      "ja4": "t13d1516h2_8daaf6152771_b79b8b93dec7",
+      "first_seen": "2026-11-10 18:20:57.363Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 61666,
+      "server": "150.171.110.177",
+      "dport": 443,
+      "sni": "edge-consumer-static.azureedge.net",
+      "ja4": "t13d1516h2_8daaf6152771_0487ca17a1a4",
+      "first_seen": "2026-11-10 18:20:59.632Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 52338,
+      "server": "150.171.110.177",
+      "dport": 443,
+      "sni": "edge-consumer-static.azureedge.net",
+      "ja4": "t13d1516h2_8daaf6152771_cca3cc876f32",
+      "first_seen": "2026-11-10 18:20:59.667Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 52339,
+      "server": "52.123.250.38",
+      "dport": 443,
+      "sni": "ecs.office.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 18:21:11.590Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 58498,
+      "server": "150.171.29.11",
+      "dport": 443,
+      "sni": "edge.microsoft.com",
+      "ja4": "t13d1516h2_8daaf6152771_69a65ccb152b",
+      "first_seen": "2026-11-10 18:21:25.888Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 64920,
+      "server": "150.171.30.11",
+      "dport": 443,
+      "sni": "edge.microsoft.com",
+      "ja4": "t13d1516h2_8daaf6152771_2f874e5dbbd9",
+      "first_seen": "2026-11-10 18:21:26.279Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 50890,
+      "server": "23.219.89.37",
+      "dport": 443,
+      "sni": "www.bing.com",
+      "ja4": "t13d1516h2_8daaf6152771_69a65ccb152b",
+      "first_seen": "2026-11-10 18:21:27.261Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 59334,
+      "server": "204.79.197.222",
+      "dport": 443,
+      "sni": "fp.msedge.net",
+      "ja4": "t13d1516h2_8daaf6152771_bab21b4130d5",
+      "first_seen": "2026-11-10 18:21:29.947Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 59335,
+      "server": "20.184.175.3",
+      "dport": 443,
+      "sni": "v10.events.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 18:21:30.549Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 53420,
+      "server": "150.171.22.254",
+      "dport": 443,
+      "sni": "ln-ring.msedge.net",
+      "ja4": "t13d1516h2_8daaf6152771_58d67bf3274d",
+      "first_seen": "2026-11-10 18:21:32.416Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 62489,
+      "server": "13.107.42.254",
+      "dport": 443,
+      "sni": "l-ring.msedge.net",
+      "ja4": "t13d1516h2_8daaf6152771_2f874e5dbbd9",
+      "first_seen": "2026-11-10 18:21:32.811Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 51483,
+      "server": "4.150.240.254",
+      "dport": 443,
+      "sni": "arm-ring.msedge.net",
+      "ja4": "t13d1516h2_8daaf6152771_a12e6946bbe1",
+      "first_seen": "2026-11-10 18:21:33.643Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 51485,
+      "server": "167.82.48.223",
+      "dport": 443,
+      "sni": "www.python.org",
+      "ja4": "t12d180700_4b22cbed5bed_2dae41c691ec",
+      "first_seen": "2026-11-10 18:21:52.069Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 51488,
+      "server": "20.42.179.192",
+      "dport": 443,
+      "sni": "settings-win.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 18:22:21.399Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 51583,
+      "server": "23.219.89.41",
+      "dport": 443,
+      "sni": "www.bing.com",
+      "ja4": "t13d1516h2_8daaf6152771_2026f92d30c9",
+      "first_seen": "2026-11-10 18:25:30.067Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56187,
+      "server": "150.171.110.177",
+      "dport": 443,
+      "sni": "xpaywalletcdn-prod.azureedge.net",
+      "ja4": "t13d1516h2_8daaf6152771_2f874e5dbbd9",
+      "first_seen": "2026-11-10 18:25:32.486Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56188,
+      "server": "52.123.250.38",
+      "dport": 443,
+      "sni": "ecs.office.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 18:26:11.841Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56189,
+      "server": "2.20.178.218",
+      "dport": 443,
+      "sni": "windows.msn.com",
+      "ja4": "t13d2012h2_2b729b4bf6f3_36bf25f296df",
+      "first_seen": "2026-11-10 18:27:22.963Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56190,
+      "server": "2.20.178.212",
+      "dport": 443,
+      "sni": "assets.msn.com",
+      "ja4": "t13d2012h2_2b729b4bf6f3_36bf25f296df",
+      "first_seen": "2026-11-10 18:27:23.435Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56191,
+      "server": "40.79.163.154",
+      "dport": 443,
+      "sni": "browser.events.data.msn.com",
+      "ja4": "t13d2012h2_2b729b4bf6f3_36bf25f296df",
+      "first_seen": "2026-11-10 18:27:32.713Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56192,
+      "server": "184.29.91.40",
+      "dport": 443,
+      "sni": "definitionupdates.microsoft.com",
+      "ja4": "t13d2013h2_2b729b4bf6f3_e24568c0d440",
+      "first_seen": "2026-11-10 18:30:08.367Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56193,
+      "server": "134.33.185.105",
+      "dport": 443,
+      "sni": "fe2cr.update.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 18:30:11.466Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56195,
+      "server": "72.145.35.96",
+      "dport": 443,
+      "sni": "geo.prod.do.dsp.mp.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 18:30:15.129Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56196,
+      "server": "184.29.98.43",
+      "dport": 443,
+      "sni": "kv801.prod.do.dsp.mp.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 18:30:15.789Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56197,
+      "server": "184.29.98.43",
+      "dport": 443,
+      "sni": "cp801.prod.do.dsp.mp.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 18:30:16.122Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56198,
+      "server": "51.132.193.106",
+      "dport": 443,
+      "sni": "v10.events.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 18:30:16.250Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56200,
+      "server": "51.132.193.106",
+      "dport": 443,
+      "sni": "v10.events.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 18:30:18.504Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56201,
+      "server": "51.132.193.106",
+      "dport": 443,
+      "sni": "v10.events.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 18:30:34.769Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56203,
+      "server": "52.123.250.38",
+      "dport": 443,
+      "sni": "ecs.office.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 18:31:12.129Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56205,
+      "server": "52.123.250.38",
+      "dport": 443,
+      "sni": "ecs.office.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 18:34:57.916Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56206,
+      "server": "52.123.250.38",
+      "dport": 443,
+      "sni": "ecs.office.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 18:36:10.590Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56207,
+      "server": "4.150.223.108",
+      "dport": 443,
+      "sni": "v10.events.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 18:36:31.250Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56208,
+      "server": "52.123.250.38",
+      "dport": 443,
+      "sni": "ecs.office.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 18:41:10.901Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56209,
+      "server": "52.123.250.38",
+      "dport": 443,
+      "sni": "ecs.office.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 18:46:11.928Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56215,
+      "server": "74.151.238.128",
+      "dport": 443,
+      "sni": "mobile.events.data.microsoft.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 18:50:02.909Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56216,
+      "server": "52.123.250.7",
+      "dport": 443,
+      "sni": "ecs.office.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 18:51:12.349Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56217,
+      "server": "150.171.110.177",
+      "dport": 443,
+      "sni": "da.xboxservices.com",
+      "ja4": "t13d2012h2_2b729b4bf6f3_36bf25f296df",
+      "first_seen": "2026-11-10 19:04:52.757Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56219,
+      "server": "4.150.223.98",
+      "dport": 443,
+      "sni": "v10.events.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 19:04:58.588Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56221,
+      "server": "4.150.223.98",
+      "dport": 443,
+      "sni": "mobile.events.data.microsoft.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 19:20:05.822Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56229,
+      "server": "40.126.28.12",
+      "dport": 443,
+      "sni": "login.microsoftonline.com",
+      "ja4": "t13d2012h2_2b729b4bf6f3_36bf25f296df",
+      "first_seen": "2026-11-10 19:32:00.810Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56230,
+      "server": "85.210.196.11",
+      "dport": 443,
+      "sni": "settings-win.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 19:32:02.162Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56231,
+      "server": "85.210.196.11",
+      "dport": 443,
+      "sni": "settings-win.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 19:32:04.436Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56232,
+      "server": "85.210.196.11",
+      "dport": 443,
+      "sni": "settings-win.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 19:32:05.542Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56233,
+      "server": "85.210.196.11",
+      "dport": 443,
+      "sni": "settings-win.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 19:32:06.386Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56234,
+      "server": "85.210.196.11",
+      "dport": 443,
+      "sni": "settings-win.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 19:32:07.367Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56235,
+      "server": "85.210.196.11",
+      "dport": 443,
+      "sni": "settings-win.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 19:32:08.234Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56236,
+      "server": "85.210.196.11",
+      "dport": 443,
+      "sni": "settings-win.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 19:32:10.406Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56237,
+      "server": "85.210.196.11",
+      "dport": 443,
+      "sni": "settings-win.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 19:32:26.975Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56239,
+      "server": "40.84.97.4",
+      "dport": 443,
+      "sni": "settings-win.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 19:33:14.324Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56241,
+      "server": "20.184.175.22",
+      "dport": 443,
+      "sni": "v10.events.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 19:34:58.671Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56247,
+      "server": "4.150.223.98",
+      "dport": 443,
+      "sni": "mobile.events.data.microsoft.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 19:50:02.972Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56252,
+      "server": "52.123.250.32",
+      "dport": 443,
+      "sni": "ecs.office.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 19:51:15.856Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 56253,
+      "server": "52.123.250.32",
+      "dport": 443,
+      "sni": "ecs.office.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 19:52:28.280Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 60519,
+      "server": "52.123.250.16",
+      "dport": 443,
+      "sni": "config.edge.skype.com",
+      "ja4": "t13d1516h2_8daaf6152771_58d67bf3274d",
+      "first_seen": "2026-11-10 19:55:27.284Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 60520,
+      "server": "52.123.250.32",
+      "dport": 443,
+      "sni": "ecs.office.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 19:57:29.664Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 60527,
+      "server": "20.190.157.12",
+      "dport": 443,
+      "sni": "login.microsoftonline.com",
+      "ja4": "t13d2012h2_2b729b4bf6f3_36bf25f296df",
+      "first_seen": "2026-11-10 19:58:39.188Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 60528,
+      "server": "85.210.193.152",
+      "dport": 443,
+      "sni": "settings-win.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 19:58:42.446Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 57333,
+      "server": "52.123.249.14",
+      "dport": 443,
+      "sni": "config.edge.skype.com",
+      "ja4": "t13d1517h2_8daaf6152771_8f90f4a3eaaf",
+      "first_seen": "2026-11-10 20:00:27.282Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 57334,
+      "server": "52.123.250.32",
+      "dport": 443,
+      "sni": "ecs.office.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 20:02:29.984Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 57336,
+      "server": "20.184.175.3",
+      "dport": 443,
+      "sni": "v10.events.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 20:04:58.747Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 57337,
+      "server": "52.123.250.32",
+      "dport": 443,
+      "sni": "ecs.office.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 20:07:30.252Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 57347,
+      "server": "40.126.29.15",
+      "dport": 443,
+      "sni": "login.microsoftonline.com",
+      "ja4": "t13d2012h2_2b729b4bf6f3_36bf25f296df",
+      "first_seen": "2026-11-10 20:19:21.796Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 57348,
+      "server": "48.211.4.16",
+      "dport": 443,
+      "sni": "settings-win.data.microsoft.com",
+      "ja4": "t12d1809h2_4b22cbed5bed_7af1ed941c26",
+      "first_seen": "2026-11-10 20:19:30.516Z"
+    },
+    {
+      "client": "10.11.10.147",
+      "sport": 57349,
+      "server": "74.151.238.101",
+      "dport": 443,
+      "sni": "mobile.events.data.microsoft.com",
+      "ja4": "t13d201300_2b729b4bf6f3_1ea369dc5faa",
+      "first_seen": "2026-11-10 20:20:06.865Z"
+    }
+  ],
   "server_scores": [
     {
       "server": {
@@ -30,6 +1067,17 @@
         "host": "vericheckusgo.com"
       },
       "score": 55
+    },
+    {
+      "server": {
+        "ip": "167.82.48.223",
+        "dns": [
+          "dualstack.python.map.fastly.net"
+        ],
+        "sni": "www.python.org",
+        "host": null
+      },
+      "score": 10
     }
   ],
   "findings": [
@@ -222,6 +1270,30 @@
       "first_seen": "2026-11-10 18:21:59.047Z",
       "why": "HTTP Host header is a bare IP address (no domain name).",
       "server_score": 55
+    },
+    {
+      "type": "non_browser_tls_download",
+      "severity": "medium",
+      "attack": [
+        "T1105"
+      ],
+      "client": "10.11.10.147",
+      "server": {
+        "ip": "167.82.48.223",
+        "dns": [
+          "dualstack.python.map.fastly.net"
+        ],
+        "sni": "www.python.org",
+        "host": null
+      },
+      "dport": 443,
+      "ja4": "t12d180700_4b22cbed5bed_2dae41c691ec",
+      "browser_ja4_prefix": "t13d1516h2_8daaf6152771",
+      "bytes_down": 11086343,
+      "near_scripted_request": true,
+      "first_seen": "2026-11-10 18:21:52.069Z",
+      "why": "11.1 MB downloaded over TLS by a client whose fingerprint (t12d180700_4b22cbed5bed_2dae41c691ec) is not this host's browser (t13d1516h2_8daaf6152771_*), e.g. the Windows TLS stack, a script or an updater. It starts 2.1 s after a scripted HTTP request (User-Agent: Mozilla/5.0 (Windows NT; Windows NT 10.0; en-US) WindowsPowe) from the same client.",
+      "server_score": 10
     }
   ],
   "http_requests": [

@@ -13,7 +13,7 @@ The infection began about a minute after the user's browser loaded several adver
 What the network evidence shows, and what it can't:
 
 - **Confirmed:** the infected machine, the user, the attacker's servers, and two hours of active check-ins.
-- **Not observed:** bulk data leaving the network. The tool's upload totalled about 29 KB, the size of check-ins, not stolen files.
+- **Not observed:** bulk data leaving the network. The tool sent 29 KB of HTTP requests to its server in two hours (36 KB counting network headers): the size of check-ins, not stolen files.
 - **Unknown:** what the attacker did on the machine itself. This tool gives full screen, keyboard and file access, and none of that is visible in network traffic. The machine must be treated as fully compromised.
 
 Three decisions are needed now:
@@ -104,12 +104,14 @@ One workstation and one user account are confirmed compromised. Nothing in the e
 | --- | --- | --- |
 | Which machines are affected? | DESKTOP-5OMVI3L only | The capture holds two internal machines: this workstation and the domain controller |
 | Did the attacker move to other machines? | No sign of it | The workstation contacted no internal machine except the domain controller |
-| Did it probe the domain after infection? | No sign of it | 17 small directory (LDAP) queries in two hours, against 22 in the first two minutes of the recording: the routine Windows pattern. Domain-mapping tools issue hundreds to thousands |
-| Was domain credential data pulled (DCSync)? | No | Zero directory-replication requests (`DsGetNCChanges`). The replication-service calls seen are routine and happened at boot, before infection |
-| Was data stolen over the network? | Not in bulk | The tool's upload totalled 29 KB in two hours. The largest uploads went to Microsoft and Google services |
+| Did it probe the domain after infection? | No sign of it | 17 LDAP search requests in the 2 h 02 min after the control channel opened, against 22 in the 2 min 15 s before it (boot and logon): no burst. Domain-mapping tools typically issue hundreds to thousands |
+| Was domain credential data pulled (DCSync)? | No | Zero directory-replication requests (`DsGetNCChanges`, the operation DCSync uses). The directory-service calls that did occur are routine: name lookups (`DsCrackNames`: 10 before infection, 16 after) with their bind/unbind calls, plus the machine registering its own service names at boot (2 calls, before infection only) |
+| Was data stolen over the network? | Not in bulk | 29,248 bytes of HTTP requests to the C2 in two hours (36,172 bytes counting Ethernet/IP/TCP headers). Five destinations received more upload: Microsoft telemetry, Google, Windows Update, python.org (mostly acknowledgements for its 11 MB download) and Edge |
 | What could the attacker do? | Anything the user could, on that machine | NetSupport gives live screen, keyboard, file transfer and command execution |
 | Was anything else installed? | **Possibly Python** | 11 MB from python.org by a non-browser client between the two delivery downloads; check the host for a Python runtime under the user profile |
 | What did the attacker actually do on the machine? | **Unknown** | Activity inside the encoded check-ins and on the host isn't visible in network data |
+
+**Basis:** every number in this table is reproduced by step 8 of `verify_real_pcap.sh`, and its output is kept in [`evidence/real_capture/scope_checks.txt`](../evidence/real_capture/scope_checks.txt). "Before" and "after" split at the first packet of the control channel (18:22:07.509 UTC).
 
 **Business impact:** no service disruption was observed. The exposure is edward.winslow's session, his saved credentials and any files the machine could reach during the two hours. Whether the attacker used that access can only be settled on the host: from its disk, memory and security logs.
 
@@ -197,6 +199,7 @@ No file hashes are listed, because no file was extracted. No TLS fingerprint app
 | Network capture | `2026-11-10-traffic-analysis-exercise.pcap`, 31,077,208 bytes, 30,182 packets, 18:19:52–20:24:53 UTC. SHA-256 `b52bd2a4ec9d747266206e10df01283197cc3e8ace8af20f1c1e5fb8f0b61533` |
 | Source archive | `2026-11-10-traffic-analysis-exercise.pcap.zip`, SHA-256 `315c1d40f49578d48063c73dcec5746604d5d7b5c9082661e4bd0df5db5fbfa5`, from the exercise page |
 | Technical analysis | [pcap-analysis.md](pcap-analysis.md) / [pcap-analysis.pdf](pcap-analysis.pdf): the full packet-level analysis behind this report |
+| Scope checks | [`evidence/real_capture/scope_checks.txt`](../evidence/real_capture/scope_checks.txt): upload sizes, largest uploads, internal hosts, LDAP and directory-service calls before/after infection |
 | Detections and tests | This repository: Suricata rules, the `portproof` triage tool, a re-verification script, and the real-capture output under [`evidence/real_capture/`](../evidence/real_capture/) |
 
 **Method.** The capture was analysed with Wireshark's command-line tool (tshark 4.2.2) and Python (scapy 2.8.0), then cross-checked against the exercise's published answers. A second pass re-measured every figure on the original capture. Nothing was extracted, run or detonated, and no attacker server was contacted.
