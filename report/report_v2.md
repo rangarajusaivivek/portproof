@@ -16,7 +16,7 @@
 6. **Real-world context added** (Section 8): where this attack chain sits in 2025–26 threat data, and what problem this work addresses.
 7. **(v2.1) `portproof` catches jittered beacons and reads Zeek logs.** Tested detection is 100% up to ±30% interval jitter, with 0% false positives on four non-beacon timing models (Section 6.2). It also runs on a directory of Zeek logs, such as Security Onion's.
 8. **(v2.1) Everything is a repository with CI:** every push re-runs the Suricata exact-count check, 23 regression checks and the beacon simulation.
-9. **(v2.2) Real-capture run.** The capture hash matches. All 7 Suricata rules produce exactly the predicted alerts and none on ~30,000 legitimate packets. `portproof` found **two bugs** that the fixture had hidden (TCP keep-alives counted as beacons; NetSupport's non-standard HTTP not parsed). Both are fixed and regression-tested, and it now flags exactly two servers (C2 and delivery) across 231 flows. Three v1 figures were wrong and are corrected: the request and body sizes, the HTTP request count, and the ad-host packet count. One finding is new: a ~6 MB download hidden behind Encrypted Client Hello (Step 3).
+9. **(v2.2) Real-capture run.** The capture hash matches. All 7 Suricata rules produce exactly the predicted alerts and none on ~30,000 legitimate packets. `portproof` found **two bugs** that the fixture had hidden (TCP keep-alives counted as beacons; NetSupport's non-standard HTTP not parsed). Both are fixed and regression-tested, and it now flags exactly two servers (C2 and delivery) across 231 flows. Two v1 figures were wrong and are corrected (the request and body sizes, and the HTTP request count); one was correct but incomplete (the ad-host packet count counted only one direction). One finding is new: a ~6 MB download hidden behind Encrypted Client Hello (Step 3).
 10. **Small fixes:** the DNS timing (now split into resolver delay and connect delay); the SMB count explained; the "/fakeurl.htm is reused" recommendation now cites a source; the Wireshark filters in Section 4 can be pasted as written.
 
 </div>
@@ -86,11 +86,11 @@ There are 408 DNS frames, mostly Windows, Edge and Microsoft traffic, plus 38 NX
 | crownherliving[.]com | 18:20:43.049 | 66.223.49[.]89 | Ad domain, burst — likely lure (INFERENCE) |
 | wuntred[.]com | 18:20:43.701 | 104.21.42[.]198 | Ad domain, same burst |
 | adsmanagertgo[.]click | 18:20:44.166 | 172.67.217[.]8 | Ad domain, same burst |
-| manageradsforsites[.]com | 18:20:44.480 | 104.21.68[.]221 | Ad domain; **4,648 packets, ~6 MB inbound** (v1 said 442; see below) |
+| manageradsforsites[.]com | 18:20:44.480 | 104.21.68[.]221 | Ad domain; 442 packets sent to it, **4,206 (~6 MB) received from it** (see below) |
 | **vericheckusgo[.]com** | 18:21:49.712 | 96.62.224[.]200 | **Delivery** |
 | **dasiiiitt[.]com** | 18:22:05.893 | 93.152.209[.]36 | **C2** |
 
-**The ~6 MB behind Encrypted Client Hello (new in v2.2, VERIFIED).** v1 reported 442 packets to 104.21.68[.]221. The real count is 4,648: one TLS connection received **6,080,043 bytes between 18:20:45 and 18:20:55**, about 64 s before the PowerShell fetch, then idled for 400 s. The ClientHello's visible SNI is `cloudflare-ech.com`, which means **Encrypted Client Hello (ECH)**: the real hostname is encrypted, and only the DNS lookup ties this IP to manageradsforsites[.]com. What those 6 MB were (heavy ad media, the lure page, something else) **can't be determined from the capture**, so it is recorded as unexplained and not attributed to the infection. The detection lesson is real either way: with ECH, SNI-based filtering and logging see only the provider's cover name, and the DNS log becomes the only place the name survives.
+**The ~6 MB behind Encrypted Client Hello (new in v2.2, VERIFIED).** v1 reported 442 packets to 104.21.68[.]221. That count is correct for the packets the host *sent*, but it left out the other direction: 4,206 packets came back (4,648 in total). One TLS connection received **6,080,043 bytes between 18:20:45 and 18:20:55**, about 64 s before the PowerShell fetch, then idled for 400 s. The ClientHello's visible SNI is `cloudflare-ech.com`, which means **Encrypted Client Hello (ECH)**: the real hostname is encrypted, and only the DNS lookup ties this IP to manageradsforsites[.]com. What those 6 MB were (heavy ad media, the lure page, something else) **can't be determined from the capture**, so it is recorded as unexplained and not attributed to the infection. The detection lesson is real either way: with ECH, SNI-based filtering and logging see only the provider's cover name, and the DNS log becomes the only place the name survives.
 
 All four ad domains are queried within about 1.5 s, right after browsing starts. The TLS content isn't visible, so their role as the lure is inference. *v2 note:* the delivery name "vericheck…" plus a PowerShell fetch about a minute after an ad burst fits the **ClickFix** pattern, in which a fake verification page tells the user to paste a PowerShell command (Section 8). That fit is consistent with the capture but not proven by it.
 
@@ -158,7 +158,7 @@ v1's "252-byte body" was wrong: the heartbeat body is **36 bytes** in a 232-byte
 | User edward.winslow | Kerberos filter + reassembly | ✅ exact |
 | HTML script malicious; mp4 not | Not re-verified | ⚠️ ATTRIBUTED |
 
-**Disagreements with the answer key: none.** Found here but not in the key: the 60-second beacon and its regularity, the PowerShell User-Agent, the ad-domain burst, the python.org distractor, the server going silent, and the HTTP-on-443 channel. **Disagreements inside v1 itself**, found in the v2 review and settled on the real capture in v2.2: the request and body sizes (v1 wrong), the SMB count (v1 right, counted differently), the HTTP request total (v1 undercounted), the ad-host packet count (v1 wrong by 10×), and the PowerShell build number (v1 truncated). None of these changes the verdict. All are corrected above.
+**Disagreements with the answer key: none.** Found here but not in the key: the 60-second beacon and its regularity, the PowerShell User-Agent, the ad-domain burst, the python.org distractor, the server going silent, and the HTTP-on-443 channel. **Disagreements inside v1 itself**, found in the v2 review and settled on the real capture in v2.2: the request and body sizes (v1 wrong), the SMB count (v1 right, counted differently), the HTTP request total (v1 undercounted), the ad-host packet count (v1 correct for one direction only; it missed the ~6 MB coming back), and the PowerShell build number (v1 truncated). None of these changes the verdict. All are corrected above.
 
 ## 4. Evidence and screenshots
 
@@ -418,7 +418,7 @@ There are no file hashes, because nothing was extracted, and no JA3/JA4, because
 - **(v2) A detection you haven't run is a hypothesis.** Both v1 detection defects were invisible on paper and obvious the moment the rules were executed. Reviewing my own report against itself also turned up two internal inconsistencies the answer key couldn't have caught.
 - **(v2) Generalise the lesson, not the IOC.** The domain will be different next week; the port mismatch, the metronome and the PowerShell fetch probably won't be.
 - **(v2.2) A fixture built from assumptions inherits them.** My synthetic capture used RFC-correct HTTP and had no idle sessions, so it passed a parser that failed on the real thing in two ways. Synthetic tests prove the logic; only real traffic proves the assumptions. Every real-capture surprise is now a fixture decoy, so it can't recur.
-- **(v2.2) Re-measure your own numbers.** Five of v1's figures were wrong or ambiguous, and none was visible until the same bytes were measured a second way.
+- **(v2.2) Re-measure your own numbers, in both directions.** Five of v1's figures were wrong, truncated or incomplete, and none was visible until the same bytes were measured a second way. One of my own v2.2 corrections was also wrong at first: v1's "442 packets" counted only traffic *to* the ad host, and I had called it a 10× error before checking the direction.
 
 ## 12. Next steps
 
