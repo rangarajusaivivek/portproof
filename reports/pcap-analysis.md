@@ -1,4 +1,4 @@
-# Wireshark PCAP Analysis — NetSupport RAT Infection ("The Lucky Turkey") — v2.2 (verified on the real capture)
+# Wireshark PCAP Analysis — NetSupport RAT Infection ("The Lucky Turkey") — v2.3 (verified on the real capture, JA4 added)
 
 **Analyst:** Sai Vivek Rangaraju  **v1:** 3 December 2026  **v2.2:** 3 December 2026 (review, tested detections, new tool, CI, every OPEN item re-measured on the real capture)  
 **Sample:** Malware-Traffic-Analysis.net traffic analysis exercise, 2026-11-10 — "The Lucky Turkey" (NetSupport RAT)  
@@ -6,7 +6,7 @@
 
 <div class="box" markdown="1">
 
-**What changed in v2, v2.1 and v2.2**
+**What changed in v2, v2.1, v2.2 and v2.3**
 
 1. **Detections are now tested, not just written.** The v1 Suricata rules, as printed (one option per line), **do not load**: Suricata 7.0.3 rejects them with a parse error and raises 0 alerts. Rewritten one per line, they load and fire. The rule set grows from 2 rules to 7, including three behaviour rules that don't depend on any IOC.
 2. **v1 Splunk query 2 could not have caught this infection.** It counted 60-second buckets in Zeek `conn.log`, which logs one row per *connection* when it closes. This C2 was one connection for 2h02m, so it gives one row and never reaches 20 intervals. It is rebuilt on per-request `http.log` data, and the `dest_port=443` filter (which contradicted this report's own lesson) is gone.
@@ -17,7 +17,8 @@
 7. **(v2.1) `portproof` catches jittered beacons and reads Zeek logs.** Tested detection is 100% up to ±30% interval jitter, with 0% false positives on four non-beacon timing models (Section 6.2). It also runs on a directory of Zeek logs, such as Security Onion's.
 8. **(v2.1) Everything is a repository with CI:** every push re-runs the Suricata exact-count check, 23 regression checks and the beacon simulation.
 9. **(v2.2) Real-capture run.** The capture hash matches. All 7 Suricata rules produce exactly the predicted alerts and none on ~30,000 legitimate packets. `portproof` found **two bugs** that the fixture had hidden (TCP keep-alives counted as beacons; NetSupport's non-standard HTTP not parsed). Both are fixed and regression-tested, and it now flags exactly two servers (C2 and delivery) across 231 flows. Two v1 figures were wrong and are corrected (the request and body sizes, and the HTTP request count); one was correct but incomplete (the ad-host packet count counted only one direction). One finding is new: a ~6 MB download hidden behind Encrypted Client Hello (Step 3).
-10. **Small fixes:** the DNS timing (now split into resolver delay and connect delay); the SMB count explained; the "/fakeurl.htm is reused" recommendation now cites a source; the Wireshark filters in Section 4 can be pasted as written.
+10. **(v2.3) TLS client fingerprints (JA4) added and checked against Wireshark: 122 of 122 real ClientHellos match.** They change one conclusion: the 11.5 MB python.org download was **not made by the browser**. Its fingerprint is the Windows system TLS stack, and it started 2.1 s after the PowerShell fetch, between the two delivery downloads. It is reclassified from "background" to "possibly part of the delivery chain" (Step 5).
+11. **Small fixes:** the DNS timing (now split into resolver delay and connect delay); the SMB count explained; the "/fakeurl.htm is reused" recommendation now cites a source; the Wireshark filters in Section 4 can be pasted as written.
 
 </div>
 
@@ -105,9 +106,20 @@ All four ad domains are queried within about 1.5 s, right after browsing starts.
 
 **PowerShell, not a browser, fetched the delivery page.** That is the first directly observable malicious step. The 6 MB `.mp4` looked like the payload at first. The published answers say the malicious component is the script in the HTML page and the mp4 isn't malicious on its own (ATTRIBUTED; not extracted or checked by me). *v2 note:* the mp4 request's bare `Mozilla/5.0` User-Agent is a second weak signal. Real browsers append platform and engine tokens, and `portproof` flags it at medium severity.
 
-### Step 5 — The python.org download — VERIFIED (v1), not attributed
+### Step 5 — The python.org download — VERIFIED; role = INFERENCE (reclassified in v2.3)
 
-At 18:21:52–58 the host pulled 11,513,163 bytes from 167.82.48[.]223 (SNI www.python.org). It sits inside the infection window, but nothing links it to the attack: the site is legitimate, it started after the PowerShell fetch, and C2 began after the vericheckusgo downloads. It is recorded as background activity.
+At 18:21:52–58 the host pulled 11,513,163 bytes from 167.82.48[.]223 (SNI www.python.org). v1 and v2 recorded this as background activity. **TLS client fingerprints (JA4, v2.3) show the browser didn't make it:**
+
+| Evidence | Value |
+|---|---|
+| Fingerprint of the python.org download | `t12d180700_4b22cbed5bed_2dae41c691ec`: TLS 1.2, no ALPN |
+| Same full fingerprint elsewhere in the capture | `client.wns.windows.com`, the Windows notification service, i.e. the **Windows system TLS stack** (schannel) |
+| The Edge browser's fingerprint | `t13d1516h2_8daaf6152771_*` on every browser flow, ALPN h2. Not this one |
+| Every new outbound TCP connection 18:21:49–18:22:07 | delivery fetch (18:21:49.76) → **python.org (18:21:52.07)** → `5555.mp4` (18:21:58.88) → C2 (18:22:07.51) |
+
+So a non-browser Windows client downloaded 11 MB from python.org **2.1 s after the PowerShell fetch** and **between the two delivery downloads**. PowerShell 5.1's own web cmdlets use the Windows TLS stack. ClickFix chains are documented doing exactly this: Microsoft reported a variant that installs a legitimate, signed Python runtime directly from python.org ([SC Media](https://www.scworld.com/news/microsoft-identifies-terminalfix-campaign-spreading-python-reverse-tunnel)).
+
+**Assessment (INFERENCE):** the download is **possibly part of the delivery chain**, not background. The capture can't show which process made it or what ran afterwards. That needs the host (PowerShell logs, a Python install under the user profile). The traffic is encrypted, and python.org is legitimate, so it is not an IOC to block. It is a **hunting lead**: Python downloaded by a non-browser client right after a scripted request.
 
 ### Step 6 — The C2 channel: port 443, but not TLS — VERIFIED (v1)
 
@@ -139,7 +151,7 @@ v1's "252-byte body" was wrong: the heartbeat body is **36 bytes** in a 232-byte
 | 18:20:43–44 | DNS + TLS burst to four ad domains (likely lure — INFERENCE) |
 | 18:20:45–55 | ~6 MB received from 104.21.68[.]221 (manageradsforsites[.]com) over TLS with Encrypted Client Hello; content unknown, not attributed |
 | 18:21:49 | **PowerShell UA** GET vericheckusgo[.]com/ → 16 KB HTML |
-| 18:21:52–58 | 11.5 MB python.org download (background, not attributed) |
+| 18:21:52–58 | 11.5 MB python.org download by a **non-browser** Windows TLS client (JA4), 2.1 s after the PowerShell fetch; possibly part of the chain (INFERENCE) |
 | 18:21:59 | GET /5555.mp4 from 96.62.224[.]200 → 6,045,311 B |
 | 18:22:05.893 | DNS dasiiiitt[.]com → 93.152.209[.]36 |
 | 18:22:07.509 | First SYN to 93.152.209[.]36:443 — **NetSupport C2 starts** |
@@ -158,7 +170,7 @@ v1's "252-byte body" was wrong: the heartbeat body is **36 bytes** in a 232-byte
 | User edward.winslow | Kerberos filter + reassembly | ✅ exact |
 | HTML script malicious; mp4 not | Not re-verified | ⚠️ ATTRIBUTED |
 
-**Disagreements with the answer key: none.** Found here but not in the key: the 60-second beacon and its regularity, the PowerShell User-Agent, the ad-domain burst, the python.org distractor, the server going silent, and the HTTP-on-443 channel. **Disagreements inside v1 itself**, found in the v2 review and settled on the real capture in v2.2: the request and body sizes (v1 wrong), the SMB count (v1 right, counted differently), the HTTP request total (v1 undercounted), the ad-host packet count (v1 correct for one direction only; it missed the ~6 MB coming back), and the PowerShell build number (v1 truncated). None of these changes the verdict. All are corrected above.
+**Disagreements with the answer key: none.** Found here but not in the key: the 60-second beacon and its regularity, the PowerShell User-Agent, the ad-domain burst, the python.org download by a non-browser client between the two delivery fetches (JA4, v2.3), the server going silent, and the HTTP-on-443 channel. **Disagreements inside v1 itself**, found in the v2 review and settled on the real capture in v2.2: the request and body sizes (v1 wrong), the SMB count (v1 right, counted differently), the HTTP request total (v1 undercounted), the ad-host packet count (v1 correct for one direction only; it missed the ~6 MB coming back), and the PowerShell build number (v1 truncated). None of these changes the verdict. All are corrected above.
 
 ## 4. Evidence and screenshots
 
@@ -279,6 +291,7 @@ Every signal in this report's v1 detections is campaign-specific: a domain, an I
 | Beaconing | Groups client messages per client→server:port *across connections* and drops start-up bursts. Two tests: **metronome** (coefficient of variation ≤ 0.15) and **on-beat** (≥ 80% of gaps within ±30% of 1×, 2× or 3× the median gap, which tolerates jitter and missed check-ins) | Regularity is itself a signal, even when it's blurred on purpose |
 | Scripted HTTP client | User-Agent patterns for PowerShell, curl, wget, Python, certutil, Go, NetSupport, and a bare `Mozilla/5.0` | Browsers don't identify as PowerShell |
 | Non-standard HTTP framing (v2.2) | Request lines ending in bare LF instead of CRLF | Malware clients rarely speak HTTP the way browsers do |
+| Non-browser TLS download (v2.3) | ≥ 1 MB over TLS by a client whose JA4 (version + cipher set) isn't the host's browser; medium within 120 s of a scripted HTTP request | A download your browser didn't make has a reason |
 | Bare-IP Host | HTTP Host header that's an IP address | Weak, but it adds up |
 
 Signals are **scored per server**, so several independent weak signals outrank one strong one. Output is a ranked Markdown or JSON report with defanged names, ATT&CK IDs and a plain-English "why" for each finding. An allowlist file suppresses reviewed, known-good beaconers. It is read-only, needs only scapy, and processes the fixture in about 0.7 s.
@@ -330,12 +343,19 @@ The fixture passed every test. The real capture broke `portproof` twice on its f
 |---|---|---:|---|
 | 1 | 93.152.209[.]36 (dasiiiitt[.]com) | 145 | HTTP-on-443 mismatch · 60.1 s metronome (CV 0.001, 122/123 requests exactly 232 B) · NetSupport UA · bare-LF framing · bare-IP Host |
 | 2 | 96.62.224[.]200 (vericheckusgo[.]com) | 55 | PowerShell UA · bare `Mozilla/5.0` UA · bare-IP Host |
+| 3 (v2.3) | 167.82.48[.]223 (www.python.org) | 10 | Non-browser TLS download, 11.1 MB, 2.1 s after the PowerShell request (medium) |
 
-**Nothing else is flagged.** No hits on python.org, Windows Update, Bing, telemetry, Google or AD. Three real-capture assertions now sit in the test suite (run when `REAL_PCAP` is set). They check exactly these two servers, the C2 ranked first, and the 60 s / 232 B heartbeat.
+**Nothing else is flagged.** No hits on Windows Update, Bing, telemetry, Google or AD. Real-capture assertions in the test suite (run when `REAL_PCAP` is set) check exactly these three servers, the C2 ranked first, the 60 s / 232 B heartbeat, and JA4 agreement with Wireshark.
 
-### 6.5 Limits, stated plainly
+### 6.5 TLS client fingerprints (JA4, v2.3)
 
-`portproof` can't see inside TLS. Real TLS on 443, plus heavy jitter (over ±40%) or traffic shaped to look like browsing, defeats the mismatch and beacon checks. The next layers for that case are TLS client fingerprints (JA4) and host telemetry (Section 12). It is a triage tool for captures and log batches, not a line-rate sensor.
+`portproof` computes JA4 ([FoxIO](https://github.com/FoxIO-LLC/ja4)) for every TLS ClientHello, reassembled across TCP segments. Chrome and Edge hellos with post-quantum key shares span two segments; fingerprinting only the first one failed on 66 of 125 hellos before reassembly was added. **On the real capture, all 122 TCP ClientHellos match Wireshark 4.2's `tls.handshake.ja4` exactly**, and the test suite re-checks this.
+
+The real data also showed how *not* to use JA4. Edge produced 18 different full fingerprints, because the third part changes with each connection's extension set, so "rare full JA4" would flag ordinary browsing. The stable unit is the **version + cipher-set prefix** (`t13d1516h2_8daaf6152771` for Edge here). `portproof` uses that prefix to learn each host's browser family and flags bulk TLS downloads by anything else. JA4 is also attached to every TLS beacon finding.
+
+### 6.6 Limits, stated plainly
+
+`portproof` can't see inside TLS. Real TLS on 443, plus heavy jitter (over ±40%) or traffic shaped to look like browsing, defeats the mismatch and beacon checks. JA4 (6.5) narrows the gap when the implant uses its own TLS stack, but an implant that borrows the system's or the browser's stack looks like them. Host telemetry is the remaining layer (Section 12). It is a triage tool for captures and log batches, not a line-rate sensor.
 
 ## 7. MITRE ATT&CK mapping (observed only)
 
@@ -372,7 +392,7 @@ This capture isn't an exotic one-off. Its chain is fake verification lure → us
 4. **Delivery was PowerShell** fetching from vericheckusgo[.]com, a pattern consistent with ClickFix (INFERENCE).
 5. **The server went silent** after two replies, so detection has to hunt the outbound pattern.
 6. **No bulk exfiltration** was observed; NetSupport's risk is interactive control.
-7. **The noise is instructive:** WPAD, Windows Update, telemetry and a python.org download are separated by User-Agent, SNI and timing, not by volume.
+7. **The noise is instructive:** WPAD, Windows Update and telemetry are separated by User-Agent, SNI and timing, not by volume. **(v2.3)** The python.org download looked like noise by those same tests. Only its TLS fingerprint showed that the browser didn't make it.
 8. **(v2)** The v1 detections had two defects that testing would have caught: the rules didn't load, and Splunk query 2 couldn't fire on a single-connection beacon. *Detections that haven't been executed aren't detections yet.*
 9. **(v2.2)** The NetSupport client speaks **non-standard HTTP** (bare-LF line endings, padded headers), a durable signal that is independent of domains, IPs and User-Agents.
 10. **(v2.2)** One ad-network connection received **~6 MB behind Encrypted Client Hello** a minute before delivery. Its content is unknown, but it shows that SNI-based visibility is eroding, and that DNS logs must be kept.
@@ -418,6 +438,7 @@ There are no file hashes, because nothing was extracted, and no JA3/JA4, because
 - **(v2) A detection you haven't run is a hypothesis.** Both v1 detection defects were invisible on paper and obvious the moment the rules were executed. Reviewing my own report against itself also turned up two internal inconsistencies the answer key couldn't have caught.
 - **(v2) Generalise the lesson, not the IOC.** The domain will be different next week; the port mismatch, the metronome and the PowerShell fetch probably won't be.
 - **(v2.2) A fixture built from assumptions inherits them.** My synthetic capture used RFC-correct HTTP and had no idle sessions, so it passed a parser that failed on the real thing in two ways. Synthetic tests prove the logic; only real traffic proves the assumptions. Every real-capture surprise is now a fixture decoy, so it can't recur.
+- **(v2.3) A new lens can reopen a closed question.** The python.org download had passed every test as background noise. A TLS fingerprint showed it wasn't the browser, so the call changed from background to possibly part of the chain.
 - **(v2.2) Re-measure your own numbers, in both directions.** Five of v1's figures were wrong, truncated or incomplete, and none was visible until the same bytes were measured a second way. One of my own v2.2 corrections was also wrong at first: v1's "442 packets" counted only traffic *to* the ad host, and I had called it a 10× error before checking the direction.
 
 ## 12. Next steps
@@ -425,7 +446,7 @@ There are no file hashes, because nothing was extracted, and no JA3/JA4, because
 1. ~~Run `verify_real_pcap.sh` on the real PCAP~~ **Done in v2.2**: every item closed, and two tool bugs found and fixed.
 2. **Capture screenshots A–H** with the filters in Section 4.
 3. ~~Publish as a repository with CI~~ **Done in v2.1:** git repository, GitHub Actions workflow (fixtures → Suricata exact-count check → 23 regression checks → beacon simulation). Push it to GitHub to make it public.
-4. ~~Jitter-tolerant scoring; Zeek-log input~~ **Done in v2.1.** Still open: JA4 TLS client fingerprints for real-TLS C2, and measuring false positives on a week of real traffic (for example a home-lab Security Onion sensor).
+4. ~~Jitter-tolerant scoring; Zeek-log input~~ **Done in v2.1.** ~~JA4~~ **Done in v2.3.** Still open: measuring false positives on a week of real traffic (for example a home-lab Security Onion sensor).
 5. **Correlate with the endpoint:** with Sysmon, the delivery is visible as `powershell.exe` making a network connection (Event ID 3) seconds before an unknown process beacons out. That is the host half of the same story.
 6. **Incident report:** the final project in the series, written for a non-technical audience from this analysis.
 

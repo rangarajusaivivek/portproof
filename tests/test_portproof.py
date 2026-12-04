@@ -8,7 +8,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tool"))
 sys.path.insert(0, HERE)
-from portproof import analyse, analyse_zeek, beacon_stats  # noqa: E402
+from portproof import analyse, analyse_zeek, beacon_stats, ja4  # noqa: E402
 from beacon_sim import series  # noqa: E402
 
 fixture = os.path.join(HERE, "synthetic.pcap")
@@ -24,6 +24,19 @@ KEEPALIVE = "23.219.89.37"
 
 def by(res, t, ip):
     return [x for x in res["findings"] if x["type"] == t and x["server"]["ip"] == ip]
+
+
+def ja4_vs_tshark(pcap, res):
+    """Compare portproof's per-flow JA4 with Wireshark's tls.handshake.ja4 (None if tshark is missing)."""
+    import shutil
+    if not shutil.which("tshark"):
+        return None
+    out = subprocess.run(["tshark", "-r", pcap, "-Y", "tls.handshake.type==1 && tcp", "-T", "fields",
+                          "-e", "tcp.srcport", "-e", "ip.dst", "-e", "tls.handshake.ja4"],
+                         capture_output=True, text=True).stdout
+    mine = {(str(c["sport"]), c["server"]): c["ja4"] for c in res["tls_clients"]}
+    ref = [ln.split("\t") for ln in out.splitlines() if ln.strip()]
+    return len(ref) > 0 and all(mine.get((sp, dst)) == j for sp, dst, j in ref), len(ref)
 
 
 def rate(fn, n=300, seed=3):
@@ -49,6 +62,11 @@ checks = {
     "pcap: NetSupport bare-LF HTTP parsed (UA flagged)": any(x.get("user_agent", "").startswith("NetSupport") for x in by(p, "scripted_http_client", C2)),
     "pcap: bare-LF framing flagged on C2 only": bool(by(p, "nonstandard_http_framing", C2))
         and all(x["server"]["ip"] == C2 for x in p["findings"] if x["type"] == "nonstandard_http_framing"),
+    "pcap: JA4 matches Wireshark on every ClientHello": (ja4_vs_tshark(fixture, p) or (True,))[0],
+    "pcap: non-browser download 2 s after PowerShell = medium": [x["severity"] for x in by(p, "non_browser_tls_download", "198.51.100.20")] == ["medium"],
+    "pcap: unrelated non-browser download = low": [x["severity"] for x in by(p, "non_browser_tls_download", "198.51.100.40")] == ["low"],
+    "pcap: jittered beacon carries a non-browser JA4": bool(by(p, "beaconing", JITTER))
+        and not by(p, "beaconing", JITTER)[0].get("ja4", ["t13d0905h2_f91f431d341e"])[0].startswith("t13d0905h2_f91f431d341e"),
     "pcap: allowlist suppresses heartbeat": not [x for x in analyse(fixture, allow=["office365.com"])["findings"] if x["server"]["ip"] == HEARTBEAT],
     # Zeek mode
     "zeek: C2 ranks first": z["server_scores"][0]["server"]["ip"] == C2,
@@ -68,7 +86,12 @@ real = os.environ.get("REAL_PCAP")
 if real and os.path.exists(real):
     r = analyse(real)
     flagged = sorted({x["server"]["ip"] for x in r["findings"]})
-    checks["real: exactly two servers flagged (C2, delivery)"] = flagged == sorted([C2, DELIVERY])
+    PYORG = "167.82.48.223"
+    checks["real: exactly three servers flagged (C2, delivery, python.org)"] = flagged == sorted([C2, DELIVERY, PYORG])
+    checks["real: python.org = non-browser TLS download near PowerShell (medium)"] = (
+        [x["severity"] for x in by(r, "non_browser_tls_download", PYORG)] == ["medium"])
+    jt = ja4_vs_tshark(real, r)
+    checks[f"real: JA4 matches Wireshark on all {jt[1] if jt else '?'} TCP ClientHellos"] = bool(jt and jt[0])
     checks["real: C2 ranks first"] = r["server_scores"][0]["server"]["ip"] == C2
     checks["real: C2 beacon is 60 s metronome, 232-byte requests"] = (
         abs(by(r, "beaconing", C2)[0]["interval_median_s"] - 60.14) < 0.1 and by(r, "beaconing", C2)[0]["repeated_size_bytes"] == 232)

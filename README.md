@@ -14,8 +14,8 @@ The source is the public malware-traffic-analysis.net exercise of 2026-11-10, "T
 | 📄 [Incident report](reports/incident-report.md) | The incident told for decision-makers: what happened, impact, response plan, recommendations, IOCs (NIST SP 800-61r3 structure) |
 | 🔬 [Technical analysis](reports/pcap-analysis.md) ([PDF](reports/pcap-analysis.pdf)) | Packet-level investigation: infected host and user, delivery, C2, timeline, MITRE mapping, cross-check against the answer key, and every correction made along the way |
 | 🛡️ [`detection/lucky_turkey.rules`](detection/lucky_turkey.rules) | 7 Suricata 7 rules: 4 for this campaign, 3 behavioural (plain HTTP on 443, PowerShell User-Agent, NetSupport command body) |
-| 🧰 [`tool/portproof.py`](tool/portproof.py) | IOC-free triage of a **PCAP or a folder of Zeek logs**: port/protocol mismatch, fixed and jittered beaconing, scripted User-Agents, non-standard HTTP framing |
-| ✅ [`tests/`](tests/) | Synthetic fixtures with decoys, exact-count Suricata check, 23 regression checks (+3 on the real capture), beacon-scoring Monte Carlo |
+| 🧰 [`tool/portproof.py`](tool/portproof.py) | IOC-free triage of a **PCAP or a folder of Zeek logs**: port/protocol mismatch, fixed and jittered beaconing, scripted User-Agents, non-standard HTTP framing, and **JA4 TLS client fingerprints** (bulk downloads by a non-browser client) |
+| ✅ [`tests/`](tests/) | Synthetic fixtures with decoys, exact-count Suricata check, 27 regression checks (+5 on the real capture, including JA4 agreement with Wireshark), beacon-scoring Monte Carlo |
 | 🧾 [`evidence/real_capture/`](evidence/real_capture/) | Output from the real capture: Suricata alerts, per-request C2 sizes, `portproof` triage |
 | 🔁 [`verify_real_pcap.sh`](verify_real_pcap.sh) | Re-measures the report's numbers on the real capture in one command |
 
@@ -32,15 +32,18 @@ The source is the public malware-traffic-analysis.net exercise of 2026-11-10, "T
 | 1000011 | **PowerShell User-Agent to the internet** | 1 |
 | 1000012 | **NetSupport command format in the body** | 125 |
 
-**portproof:** flags exactly two servers, the C2 and the delivery host, out of 231 TCP flows. It raises no false positives.
+**portproof:** flags exactly three servers out of 231 TCP flows, and raises no false positives:
 
 ```
 | Score | Server          | Signals                                                                  |
 |   145 | 93.152.209[.]36 | HTTP-on-443 · 60.1 s metronome (CV 0.001) · NetSupport UA · bare-LF HTTP · bare-IP Host |
 |    55 | 96.62.224[.]200 | PowerShell UA · bare "Mozilla/5.0" UA · bare-IP Host                     |
+|    10 | 167.82.48[.]223 | www.python.org: 11.1 MB by a NON-browser TLS client, 2.1 s after PowerShell |
 ```
 
-Its first run on the real capture failed in two ways that the synthetic fixture had hidden. Windows TCP keep-alives were counted as beacons, and NetSupport's bare-LF HTTP framing went unparsed. Both are fixed, and both are now decoys in the fixture so they can't come back.
+The third line is the JA4 extension's first catch. The python.org download had looked like background noise in every earlier pass. Its TLS fingerprint is the Windows system TLS stack, not the Edge browser, and it sits between the two delivery downloads. That fits a ClickFix pattern Microsoft has documented, in which the chain installs Python straight from python.org. The capture can't prove which process made it, so the report calls it *possibly part of the chain*. **JA4 matches Wireshark's own `tls.handshake.ja4` on all 122 TCP ClientHellos.**
+
+Its first run on the real capture also failed in two ways that the synthetic fixture had hidden. Windows TCP keep-alives were counted as beacons, and NetSupport's bare-LF HTTP framing went unparsed. Both are fixed, and both are now decoys in the fixture so they can't come back.
 
 ## Quick start
 
@@ -77,7 +80,7 @@ These are timing models, not production traffic. False-positive rates on a real 
 
 ## Limits
 
-`portproof` can't see inside TLS. A RAT using real TLS with heavy jitter (over ±40 %) evades the mismatch and beacon checks; TLS client fingerprints (JA4) and host telemetry are the next layers. Zeek mode can't time a beacon that rides one long-lived TLS connection, because `conn.log` has a single row for it; PCAP mode can.
+`portproof` can't see inside TLS. A RAT using real TLS with heavy jitter (over ±40 %) evades the mismatch and beacon checks. JA4 helps only when the implant brings its own TLS stack; one that borrows the system's or browser's looks like them. Host telemetry is the next layer. Zeek mode can't time a beacon that rides one long-lived TLS connection, because `conn.log` has a single row for it; PCAP mode can.
 
 ## Safety
 
@@ -85,4 +88,4 @@ No live malware is included or needed. The capture isn't committed; download it 
 
 ## License
 
-[MIT](LICENSE) © 2026 Rangaraju Sai Vivek
+[MIT](LICENSE) © 2026 Rangaraju Sai Vivek. JA4 is implemented from FoxIO's published specification; the JA4 TLS client method is BSD 3-Clause ([FoxIO-LLC/ja4](https://github.com/FoxIO-LLC/ja4)).

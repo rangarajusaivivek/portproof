@@ -54,6 +54,7 @@ From the first malicious step to the attacker's control channel took 18 seconds;
 | 18:20:43–44 | Browser contacts four advertising domains within 1.5 s | Observed; their role as the lure is inferred |
 | 18:20:45–55 | About 6 MB arrive from one ad domain (manageradsforsites[.]com) over encrypted TLS that also hides the site name | Observed; content unknown, not attributed |
 | **18:21:49** | **PowerShell downloads a 16 KB page from vericheckusgo[.]com: first malicious step** | Observed |
+| 18:21:52 | 11 MB downloaded from www.python.org by a non-browser Windows client (TLS fingerprint), 2.1 s after the PowerShell step | Observed; possibly part of the chain (inferred) |
 | 18:21:59 | A 6 MB file, `5555.mp4`, is downloaded from the same server | Observed; per the published answers, the HTML page's script is the malicious part, not this file |
 | 18:22:05 | Workstation looks up dasiiiitt[.]com; the answer arrives 1.6 s later | Observed |
 | **18:22:07** | **Control channel opens to 93.152.209[.]36 on port 443, 12 ms after the DNS answer; first check-in** | Observed |
@@ -81,7 +82,7 @@ flowchart LR
 The evidence for each step:
 
 1. **The lure (inferred).** Four advertising domains were contacted within 1.5 s, 66 s before the first malicious step. Their content was encrypted, so their role can't be proven. The pattern fits "ClickFix": a fake verification page tells the user to paste a command into Windows. That fit is consistent with the evidence, not shown by it.
-2. **PowerShell download (proven).** The request for vericheckusgo[.]com carried the User-Agent `WindowsPowerShell/5.1.26100.9711`. Web browsers never identify as PowerShell, so a script or typed command made this request. Nine seconds later the same server sent `5555.mp4` (6,045,311 bytes).
+2. **PowerShell download (proven).** The request for vericheckusgo[.]com carried the User-Agent `WindowsPowerShell/5.1.26100.9711`. Web browsers never identify as PowerShell, so a script or typed command made this request. Nine seconds later the same server sent `5555.mp4` (6,045,311 bytes). In between, at 18:21:52, a non-browser Windows client downloaded 11 MB from www.python.org. Its TLS fingerprint is the Windows system TLS stack, not the Edge browser. A documented ClickFix variant installs Python from python.org this way, so this download is possibly part of the chain. The capture can't show which process made it.
 3. **Remote tool starts (proven).** 16 s after the download, the machine looked up dasiiiitt[.]com and connected to it 12 ms after the answer arrived: an automated client, not a person.
 4. **Control channel (proven).** The tool talked to 93.152.209[.]36 over **plain, unencrypted HTTP on port 443**, the port normally used for encrypted web traffic. All 125 requests identify as `NetSupport Manager/1.3`; the server identifies as `NetSupport Gateway/1.92`. After the first second, 122 identical 36-byte check-ins arrive every 60.0–60.3 s.
 
@@ -107,6 +108,7 @@ One workstation and one user account are confirmed compromised. Nothing in the e
 | Was domain credential data pulled (DCSync)? | No | Zero directory-replication requests (`DsGetNCChanges`). The replication-service calls seen are routine and happened at boot, before infection |
 | Was data stolen over the network? | Not in bulk | The tool's upload totalled 29 KB in two hours. The largest uploads went to Microsoft and Google services |
 | What could the attacker do? | Anything the user could, on that machine | NetSupport gives live screen, keyboard, file transfer and command execution |
+| Was anything else installed? | **Possibly Python** | 11 MB from python.org by a non-browser client between the two delivery downloads; check the host for a Python runtime under the user profile |
 | What did the attacker actually do on the machine? | **Unknown** | Activity inside the encoded check-ins and on the host isn't visible in network data |
 
 **Business impact:** no service disruption was observed. The exposure is edward.winslow's session, his saved credentials and any files the machine could reach during the two hours. Whether the attacker used that access can only be settled on the host: from its disk, memory and security logs.
@@ -137,7 +139,7 @@ Nine actions, in order; the first five are needed within hours. None has been ca
 | 3 | Contain | Block dasiiiitt[.]com and vericheckusgo[.]com at DNS; 93.152.209[.]36 and 96.62.224[.]200 at firewall and proxy | Immediately | Network team | Recommended |
 | 4 | Contain | End edward.winslow's sessions, reset his password, revoke sign-in tokens; review the account's recent sign-ins | Within 1 hour | Identity team | Recommended |
 | 5 | Contain | Hunt the estate for 90 days back: lookups of either domain, requests to `/fakeurl.htm`, the `NetSupport Manager` User-Agent, any plain HTTP on port 443 | Within 4 hours | SOC | Recommended |
-| 6 | Eradicate | Examine the disk image: PowerShell history and script-block logs (event 4104), the Run-dialog history, the NetSupport files (typically `client32.exe` with `client32.ini`), and autostart entries such as Run keys, the startup folder and scheduled tasks | Within 24 hours | Forensics | Recommended |
+| 6 | Eradicate | Examine the disk image: PowerShell history and script-block logs (event 4104), the Run-dialog history, the NetSupport files (typically `client32.exe` with `client32.ini`), any Python runtime installed under the user profile around 18:21:52 UTC, and autostart entries such as Run keys, the startup folder and scheduled tasks | Within 24 hours | Forensics | Recommended |
 | 7 | Eradicate | Rebuild the workstation from a known-good image; don't clean it in place | After 6 | IT | Recommended |
 | 8 | Recover | Return the rebuilt machine to the user and watch it for 7 days with the detections in Appendix B | After 7 | SOC | Recommended |
 | 9 | Recover | Re-rate severity and decide on notification if action 6 finds data access, other credentials used, or other hosts | After 6 | IR lead | Recommended |
@@ -221,7 +223,7 @@ No file hashes are listed, because no file was extracted. No TLS fingerprint app
 - The PowerShell build number ends `.9711`, not `.971`.
 - The 1.6 s DNS delay was the resolver's; the connection itself followed the answer by 12 ms.
 
-None changes the verdict.
+None changes the verdict. A later check added TLS client fingerprints (JA4, matching Wireshark on all 122 TCP ClientHellos). It reclassified the python.org download from background activity to possibly part of the chain.
 
 **Sources**
 
@@ -230,4 +232,5 @@ None changes the verdict.
 - [MITRE ATT&CK T1219, Remote Access Tools](https://attack.mitre.org/techniques/T1219/).
 - [eSentire, NetSupport RAT ClickFix distribution](https://www.esentire.com/security-advisories/netsupport-rat-ClickFix-distribution): ClickFix PowerShell installs `client32.exe` and `client32.ini`, and NetSupport control URLs often contain `fakeurl.htm`.
 - [Huntress, RMM abuse is up 277%](https://www.huntress.com/blog/rmm-abuse-trusted-tools-untrusted-hands): rise in remote-access-tool abuse in 2025.
+- [SC Media on Microsoft's TerminalFix report](https://www.scworld.com/news/microsoft-identifies-terminalfix-campaign-spreading-python-reverse-tunnel): a ClickFix variant that installs a legitimate, signed Python runtime directly from python.org.
 - [Android Headlines on Microsoft's Digital Defense Report 2025](https://www.androidheadlines.com/2025/10/microsoft-warns-rising-clickfix-attacks-are-fooling-users-into-running-malware.html): ClickFix at 47% of Defender Experts' initial-access incidents.

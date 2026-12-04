@@ -12,7 +12,7 @@ Contents (all timestamps 2026-11-10 UTC):
   * Benign TLS on 443 with irregular timing (telemetry-like)
   * Benign TLS on 443 with a regular 300 s heartbeat (to test false-positive handling)
   * Benign browser HTTP GET on port 80
-  * Idle TLS session with Windows TCP keep-alives every 45 s (false-positive bait)
+  * Two non-browser TLS downloads (~1.1 MB): one 2.1 s after the PowerShell request, one 40 min later\n  * Idle TLS session with Windows TCP keep-alives every 45 s (false-positive bait)
   * Jittered (45 s +/- 20 %) TLS beacon to a TEST-NET-3 address, one connection per check-in
 """
 import random
@@ -34,7 +34,9 @@ TELEM = "150.171.110.177"
 HEARTBEAT = "52.96.10.20"
 MSFT80 = "23.200.0.80"
 JITTER_C2 = "203.0.113.50"
-KEEPALIVE_SRV = "23.219.89.37"   # TEST-NET-3, documentation-only address
+KEEPALIVE_SRV = "23.219.89.37"
+NONBROWSER_DL = "198.51.100.20"   # TEST-NET-2, documentation-only
+UPDATER_DL = "198.51.100.40"   # TEST-NET-3, documentation-only address
 
 T0 = datetime(2026, 11, 10, 18, 21, 49, tzinfo=timezone.utc).timestamp()
 
@@ -108,13 +110,28 @@ def dns(w, t, name, ip, qid):
     w.write(r)
 
 
-def client_hello(sni):
-    """Just enough TLS ClientHello framing for protocol detection (record type 0x16)."""
+BROWSER_CIPHERS = [0x1301, 0x1302, 0x1303, 0xC02B, 0xC02F, 0xC02C, 0xC030, 0xCCA9, 0xCCA8]
+SCHANNEL_CIPHERS = [0xC02C, 0xC02B, 0xC030, 0xC02F, 0xC024, 0xC023, 0xC028, 0xC027, 0x009D, 0x009C]
+CUSTOM_CIPHERS = [0xC02F, 0xC030, 0x009C]
+
+
+def client_hello(sni, ciphers=None, alpn=b"h2", tls13=True):
+    """A ClientHello with SNI, cipher list, optional ALPN and supported_versions, enough for protocol
+    detection and a stable JA4. 'Browser' hellos use ALPN h2; non-browser clients omit ALPN."""
+    ciphers = BROWSER_CIPHERS if ciphers is None else ciphers
     s = sni.encode()
-    sni_ext = (b"\x00\x00" + (len(s) + 5).to_bytes(2, "big") + (len(s) + 3).to_bytes(2, "big") +
-               b"\x00" + len(s).to_bytes(2, "big") + s)
-    body = (b"\x03\x03" + bytes(32) + b"\x00" + b"\x00\x02\x13\x01" + b"\x01\x00" +
-            len(sni_ext).to_bytes(2, "big") + sni_ext)
+    ext = (b"\x00\x00" + (len(s) + 5).to_bytes(2, "big") + (len(s) + 3).to_bytes(2, "big") +
+           b"\x00" + len(s).to_bytes(2, "big") + s)
+    ext += b"\x00\x0d\x00\x08\x00\x06\x04\x03\x08\x04\x04\x01"           # signature_algorithms
+    ext += b"\x00\x0a\x00\x06\x00\x04\x00\x1d\x00\x17"                   # supported_groups
+    if alpn:
+        ext += (b"\x00\x10" + (len(alpn) + 3).to_bytes(2, "big") + (len(alpn) + 1).to_bytes(2, "big") +
+                bytes([len(alpn)]) + alpn)
+    if tls13:
+        ext += b"\x00\x2b\x00\x05\x04\x03\x04\x03\x03"                       # supported_versions
+    cs = b"".join(c.to_bytes(2, "big") for c in ciphers)
+    body = (b"\x03\x03" + bytes(32) + b"\x00" + len(cs).to_bytes(2, "big") + cs + b"\x01\x00" +
+            len(ext).to_bytes(2, "big") + ext)
     hs = b"\x01" + len(body).to_bytes(3, "big") + body
     return b"\x16\x03\x01" + len(hs).to_bytes(2, "big") + hs
 
@@ -225,7 +242,7 @@ def main(out):
     while jt < c2_end:
         s = Tcp(w, sport, JITTER_C2, 443); sport += 1
         s.open(jt)
-        s.send(jt + 0.05, client_hello("cdn-sync-check.example"))
+        s.send(jt + 0.05, client_hello("cdn-sync-check.example", CUSTOM_CIPHERS, alpn=None, tls13=False))
         s.reply(jt + 0.1, tls_appdata(120))
         s.send(jt + 0.2, tls_appdata(310))
         s.close(jt + 0.5)
@@ -243,6 +260,21 @@ def main(out):
         kt += 45.0 + random.uniform(0, 0.05)
         ka.keepalive(kt)
         ka._s(kt + 0.03, "A")
+
+    # 5d. Non-browser TLS downloads (JA4 differs from the browser's). One starts 2.1 s after the PowerShell
+    #     request (as python.org did in the real capture, where the Windows TLS stack fetched 11 MB);
+    #     one runs 40 minutes later with no scripted request nearby (an updater-like decoy).
+    for start, ip, name in ((T0 + 2.1, NONBROWSER_DL, "downloads.example.org"),
+                            (T0 + 2400, UPDATER_DL, "updates.example.net")):
+        s = Tcp(w, 52000 + int(start) % 1000, ip, 443)
+        s.open(start)
+        s.send(start + 0.05, client_hello(name, SCHANNEL_CIPHERS, alpn=None, tls13=False))
+        for k in range(12):
+            s.reply(start + 0.1 + k * 0.01, tls_appdata(1400))
+        s.reply(start + 0.3, b"")
+        for k in range(120):
+            s._s(start + 0.4 + k * 0.005, "PA", b"\x17\x03\x03" + (9000).to_bytes(2, "big") + bytes(9000))
+        s.close(start + 2)
 
     # 6. Benign Bing over TLS, single burst
     dns(w, T0 + 5, "www.bing.com", BING, qid); qid += 1

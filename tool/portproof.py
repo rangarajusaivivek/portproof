@@ -46,6 +46,8 @@ SCRIPTED_UA = [
 ]
 IPV4 = re.compile(r"^\d{1,3}(\.\d{1,3}){3}(:\d+)?$")
 MSG_GAP = 1.0  # client payloads closer than this belong to the same message
+BULK_BYTES = 1_000_000  # non_browser_tls_download: minimum bytes received
+BULK_WINDOW = 120.0     # ... and how close to a scripted HTTP request it counts as correlated
 
 
 def classify(payload: bytes) -> str:
@@ -80,6 +82,74 @@ def sni_from_hello(p: bytes):
     except (IndexError, ValueError):
         return None
     return None
+
+
+GREASE = {0x0A0A + 0x1010 * i for i in range(16)}
+
+
+def ja4(p: bytes):
+    """JA4 TLS client fingerprint (FoxIO spec) from a TCP payload holding a ClientHello record.
+
+    a = t + version + d/i (SNI) + cipher count + extension count + ALPN first/last char
+    b = sha256(sorted ciphers)[:12]
+    c = sha256(sorted extensions without SNI/ALPN + '_' + signature algorithms in order)[:12]
+    GREASE values are ignored everywhere. Returns None if the payload is not a parsable ClientHello.
+    Cross-checked against Wireshark 4.2's tls.handshake.ja4 on the Lucky Turkey capture (tests).
+    """
+    import hashlib
+    try:
+        if p[0] != 0x16 or p[5] != 0x01:
+            return None
+        i = 9
+        legacy = int.from_bytes(p[i:i + 2], "big")
+        i += 2 + 32
+        i += 1 + p[i]
+        n = int.from_bytes(p[i:i + 2], "big")
+        ciphers = [int.from_bytes(p[i + 2 + k:i + 4 + k], "big") for k in range(0, n, 2)]
+        i += 2 + n
+        i += 1 + p[i]
+        end = i + 2 + int.from_bytes(p[i:i + 2], "big")
+        i += 2
+        exts, sigalgs, versions, alpn, sni = [], [], [], None, False
+        while i + 4 <= end:
+            et, el = int.from_bytes(p[i:i + 2], "big"), int.from_bytes(p[i + 2:i + 4], "big")
+            body = p[i + 4:i + 4 + el]
+            if et not in GREASE:
+                exts.append(et)
+            if et == 0x0000:
+                sni = True
+            elif et == 0x0010 and len(body) > 3:
+                ln = body[2]
+                alpn = body[3:3 + ln]
+            elif et == 0x000D and len(body) >= 2:
+                sl = int.from_bytes(body[0:2], "big")
+                sigalgs = [int.from_bytes(body[2 + k:4 + k], "big") for k in range(0, sl, 2)]
+            elif et == 0x002B and len(body) >= 1:
+                versions = [int.from_bytes(body[1 + k:3 + k], "big") for k in range(0, body[0], 2)]
+            i += 4 + el
+    except (IndexError, ValueError):
+        return None
+    ciphers = [c for c in ciphers if c not in GREASE]
+    versions = [v for v in versions if v not in GREASE]
+    ver = max(versions) if versions else legacy
+    vmap = {0x0304: "13", 0x0303: "12", 0x0302: "11", 0x0301: "10", 0x0300: "s3", 0x0002: "s2"}
+    vtxt = vmap.get(ver, "00")
+    if alpn:
+        a0, a1 = chr(alpn[0]), chr(alpn[-1])
+        al = a0 + a1 if (a0.isascii() and a0.isalnum() and a1.isascii() and a1.isalnum()) \
+            else f"{alpn[0]:02x}"[0] + f"{alpn[-1]:02x}"[-1]
+    else:
+        al = "00"
+    part_a = f"t{vtxt}{'d' if sni else 'i'}{min(len(ciphers), 99):02d}{min(len(exts), 99):02d}{al}"
+
+    def h(s):
+        return hashlib.sha256(s.encode()).hexdigest()[:12] if s else "000000000000"
+
+    part_b = h(",".join(f"{c:04x}" for c in sorted(ciphers)))
+    ext_s = ",".join(f"{e:04x}" for e in sorted(x for x in exts if x not in (0x0000, 0x0010)))
+    sig_s = ",".join(f"{s:04x}" for s in sigalgs)
+    part_c = h(ext_s + ("_" + sig_s if sig_s else "")) if ext_s else "000000000000"
+    return f"{part_a}_{part_b}_{part_c}"
 
 
 def parse_http_request(p: bytes):
@@ -158,7 +228,7 @@ def beacon_finding(cli, server, dport, proto, conns, nmsgs, b, times, top_size, 
 
 
 class Flow:
-    __slots__ = ("cli", "srv", "sport", "dport", "first", "last", "proto", "sni", "msgs", "last_cpay", "cnext", "keepalives",
+    __slots__ = ("cli", "srv", "sport", "dport", "first", "last", "proto", "sni", "msgs", "last_cpay", "cnext", "keepalives", "hello", "ja4",
                  "cur_size", "cbytes", "sbytes", "spayloads")
 
     def __init__(self, cli, srv, sport, dport, t):
@@ -173,6 +243,8 @@ class Flow:
         self.spayloads = 0
         self.cnext = None       # next expected client sequence number
         self.keepalives = 0
+        self.hello = None      # ClientHello bytes being reassembled (bytearray) until complete
+        self.ja4 = None
 
 
 def analyse(path, min_events=10, max_cv=0.15, allow=(), beat_tol=0.3, min_beat_share=0.8):
@@ -236,7 +308,18 @@ def analyse(path, min_events=10, max_cv=0.15, allow=(), beat_tol=0.3, min_beat_s
                 if f.proto is None:
                     f.proto = classify(pay)
                     if f.proto == "TLS":
-                        f.sni = sni_from_hello(pay)
+                        f.hello = bytearray()
+                # Reassemble the ClientHello: post-quantum key shares make Chrome/Edge hellos span
+                # two TCP segments, and fingerprinting only the first segment fails silently.
+                if f.hello is not None:
+                    f.hello += pay
+                    need = 5 + int.from_bytes(f.hello[3:5], "big") if len(f.hello) >= 5 else None
+                    if need is not None and len(f.hello) >= need:
+                        hb = bytes(f.hello[:need])
+                        f.sni, f.ja4 = sni_from_hello(hb), ja4(hb)
+                        f.hello = None
+                    elif len(f.hello) > 65536:
+                        f.hello = None
                 if f.last_cpay is None or t - f.last_cpay > MSG_GAP:
                     f.msgs.append([t, len(pay)])
                 else:
@@ -288,7 +371,9 @@ def detect(flows, http, dns_names, capture, allow=(), min_events=10, max_cv=0.15
     for f in flows:
         groups[(f.cli, f.srv, f.dport)].extend(f.msgs)
         m = meta.setdefault((f.cli, f.srv, f.dport), {"conns": 0, "sni": f.sni, "proto": f.proto,
-                                                     "up": 0, "down": 0})
+                                                     "up": 0, "down": 0, "ja4": set()})
+        if getattr(f, "ja4", None):
+            m["ja4"].add(f.ja4)
         m["conns"] += 1
         m["up"] += f.cbytes
         m["down"] += f.sbytes
@@ -306,8 +391,11 @@ def detect(flows, http, dns_names, capture, allow=(), min_events=10, max_cv=0.15
         m = meta[(cli, srv, dport)]
         if allowed(srv, m["sni"], host, *dns_names.get(srv, ())):
             continue
-        findings.append(beacon_finding(cli, label(srv, m["sni"], host), dport, m["proto"], m["conns"], len(msgs),
-                                       b, times, top_size, top_n, m["up"], m["down"]))
+        bf = beacon_finding(cli, label(srv, m["sni"], host), dport, m["proto"], m["conns"], len(msgs),
+                            b, times, top_size, top_n, m["up"], m["down"])
+        if m["ja4"]:
+            bf["ja4"] = sorted(m["ja4"])
+        findings.append(bf)
 
     # 3. Scripted / non-browser HTTP clients and bare-IP hosts
     seen = set()
@@ -340,9 +428,46 @@ def detect(flows, http, dns_names, capture, allow=(), min_events=10, max_cv=0.15
                 "user_agent": r["ua"], "first_seen": ts(r["time"]),
                 "why": "HTTP Host header is a bare IP address (no domain name)."})
 
+    # 4. Bulk TLS download by a client that is not the host's browser (JA4).
+    #    The browser family = the JA4 "a_b" prefix (version, SNI, counts, ALPN + cipher set) seen with
+    #    ALPN h2 towards the most distinct servers from that client; it is stable per browser build,
+    #    while JA4 part c varies with each connection's extension set. A large download through another
+    #    TLS stack (Windows schannel/WinHTTP/.NET, Python, Go, ...) is context on its own and becomes
+    #    medium severity within BULK_WINDOW s of a scripted HTTP request from the same client.
+    by_cli = defaultdict(lambda: defaultdict(set))
+    for f in flows:
+        j = getattr(f, "ja4", None)
+        if j and j.split("_")[0].endswith("h2"):
+            by_cli[f.cli]["_".join(j.split("_")[:2])].add(f.sni or f.srv)
+    browser = {c: max(fam.items(), key=lambda kv: len(kv[1]))[0] for c, fam in by_cli.items()
+               if fam and max(len(v) for v in fam.values()) >= 3}
+    scripted_t = defaultdict(list)
+    for r in http:
+        if r["ua"] and any(rx.search(r["ua"]) for rx, what, _ in SCRIPTED_UA if what != "NetSupport client"):
+            scripted_t[r["cli"]].append((r["time"], r["ua"]))
+    for f in flows:
+        j = getattr(f, "ja4", None)
+        if not j or f.cli not in browser or f.sbytes < BULK_BYTES:
+            continue
+        fam = "_".join(j.split("_")[:2])
+        if fam == browser[f.cli] or allowed(f.srv, f.sni, *dns_names.get(f.srv, ())):
+            continue
+        near = [(t, ua) for t, ua in scripted_t.get(f.cli, []) if abs(t - f.first) <= BULK_WINDOW]
+        why = (f"{f.sbytes / 1e6:.1f} MB downloaded over TLS by a client whose fingerprint ({j}) is not this "
+               f"host's browser ({browser[f.cli]}_*), e.g. the Windows TLS stack, a script or an updater.")
+        if near:
+            dt = f.first - near[0][0]
+            why += (f" It starts {abs(dt):.1f} s {'after' if dt >= 0 else 'before'} a scripted HTTP request "
+                    f"(User-Agent: {near[0][1][:60]}) from the same client.")
+        findings.append({
+            "type": "non_browser_tls_download", "severity": "medium" if near else "low",
+            "attack": ["T1105"], "client": f.cli, "server": label(f.srv, f.sni), "dport": f.dport,
+            "ja4": j, "browser_ja4_prefix": browser[f.cli], "bytes_down": f.sbytes,
+            "near_scripted_request": bool(near), "first_seen": ts(f.first), "why": why})
+
     # Score per server so correlated weak signals outrank a single strong one.
     weight = {"port_protocol_mismatch": 40, "beaconing": 35, "scripted_http_client": 20,
-              "nonstandard_http_framing": 15, "bare_ip_http_host": 5}
+              "nonstandard_http_framing": 15, "non_browser_tls_download": 10, "bare_ip_http_host": 5}
     score = Counter()
     for fd in findings:
         score[fd["server"]["ip"]] += weight[fd["type"]] + (10 if fd["severity"] == "high" else 0)
@@ -353,8 +478,11 @@ def detect(flows, http, dns_names, capture, allow=(), min_events=10, max_cv=0.15
     http_summary = [{k: r.get(k) for k in ("method", "uri", "host", "ua", "content_length", "header_bytes",
                                            "body_bytes", "frame_payload", "dport")} | {"time": ts(r["time"]),
                                                                                        "server": r["srv"]} for r in http]
+    tls_clients = [{"client": f.cli, "sport": f.sport, "server": f.srv, "dport": f.dport, "sni": f.sni, "ja4": f.ja4,
+                    "first_seen": ts(f.first)} for f in flows if getattr(f, "ja4", None)]
     return {
         "capture": capture,
+        "tls_clients": tls_clients,
         "server_scores": [{"server": next((f["server"] for f in findings if f["server"]["ip"] == ip), label(ip)),
                            "score": s} for ip, s in score.most_common()],
         "findings": findings,
@@ -432,11 +560,13 @@ def analyse_zeek(zdir, min_events=10, max_cv=0.15, allow=(), beat_tol=0.3, min_b
             for a in ans:
                 if q and IPV4.match(a or ""):
                     dns_names[a].add(q)
-    sni = {}
+    sni, ja4s = {}, {}
     for p in find("ssl"):
         for r in read_zeek_log(p):
             if _zf(r, "uid") and _zf(r, "server_name"):
                 sni[r["uid"]] = r["server_name"]
+            if _zf(r, "uid") and _zf(r, "ja4"):
+                ja4s[r["uid"]] = r["ja4"]
     http, http_by_uid = [], defaultdict(list)
     for p in find("http"):
         for r in read_zeek_log(p):
@@ -468,6 +598,7 @@ def analyse_zeek(zdir, min_events=10, max_cv=0.15, allow=(), beat_tol=0.3, min_b
             f.proto = protos[0] if protos else None
             uid = _zf(r, "uid")
             f.sni = sni.get(uid)
+            f.ja4 = ja4s.get(uid)
             f.cbytes = _zf(r, "orig_bytes", int, 0)
             f.sbytes = _zf(r, "resp_bytes", int, 0)
             reqs = http_by_uid.get(uid)
@@ -495,14 +626,14 @@ def to_markdown(res):
            f"{c['start']} to {c['end']}.", "", "## Servers ranked by combined signal", "",
            "| Score | Server | Names (DNS / SNI / Host) |", "|---:|---|---|"]
     for s in res["server_scores"]:
-        names = s['server']['dns'] or [n for n in (s['server'].get('sni'), s['server'].get('host')) if n]
+        names = [n for n in (s['server'].get('sni'),) if n] or s['server']['dns'] or [n for n in (s['server'].get('host'),) if n]
         out.append(f"| {s['score']} | {defang(s['server']['ip'])} | {', '.join(defang(n) for n in names) or '-'} |")
     out += ["", "## Findings", ""]
     if not res["findings"]:
         out.append("No findings.")
     for i, f in enumerate(res["findings"], 1):
         srv = f["server"]
-        name = (", ".join(defang(n) for n in srv["dns"]) or defang(srv.get("sni") or "")
+        name = (defang(srv.get("sni") or "") or ", ".join(defang(n) for n in srv["dns"])
                 or defang(srv.get("host") or "") or "-")
         out.append(f"**{i}. {f['type']}** ({f['severity']}, {', '.join(f['attack'])}): "
                    f"{f['client']} -> {defang(srv['ip'])}:{f['dport']} ({name})  ")
